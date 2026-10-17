@@ -17,6 +17,7 @@ from flask_jwt_extended import (
 from sqlalchemy import String, create_engine, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 JsonResponse: TypeAlias = tuple[Any, int]
 
@@ -64,6 +65,7 @@ def _json_user(user: User) -> dict[str, Any]:
 
 
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_prefix=1, x_proto=1)
 app.config.update(
     JWT_SECRET_KEY=_required_env("JWT_SECRET_KEY"),
     JWT_TOKEN_LOCATION=["cookies"],

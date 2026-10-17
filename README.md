@@ -145,8 +145,8 @@ service name and internal port.
 
 ### 6. Add your API to `nginx.conf`
 
-Add an upstream inside the `http {}` block. Use the Compose service name and
-the same internal port:
+The authentication API is already configured at `/auth/`. Its upstream uses
+the Compose service name and internal port:
 
 ```nginx
     upstream your_api {
@@ -154,8 +154,8 @@ the same internal port:
     }
 ```
 
-Add a location inside the existing `server {}` block. Choose a unique URL
-prefix:
+Add a location inside the existing `server {}` block for your API. Choose a
+unique URL prefix:
 
 ```nginx
         location /your-api/ {
@@ -169,7 +169,7 @@ prefix:
 ```
 
 With this example, a request to `/your-api/example` is sent to your API as
-`/example`. Do not remove the existing `auth_api` upstream or its `/` route.
+`/example`. Do not remove the existing `/auth/` route.
 
 ### 7. Run the full application
 
@@ -221,9 +221,9 @@ database container or database.
 The authentication API is available through the root Nginx route:
 
 ```text
-POST http://localhost:8080/register
-POST http://localhost:8080/login
-POST http://localhost:8080/logout
+POST http://localhost:8080/auth/register
+POST http://localhost:8080/auth/login
+POST http://localhost:8080/auth/logout
 ```
 
 Use the same `JWT_SECRET_KEY` in every API so tokens issued by the
