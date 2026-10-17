@@ -22,6 +22,7 @@ subfolder:
 │   └── templates/
 ├── compose.yaml
 ├── nginx.conf
+├── .gitignore
 └── README.md
 ```
 
