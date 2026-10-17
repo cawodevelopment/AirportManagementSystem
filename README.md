@@ -2,7 +2,9 @@
 
 This repository contains the authentication API and the other APIs that make
 up the airport management system. All APIs run through Docker Compose behind
-the Nginx reverse proxy. Do not run API containers directly.
+the Nginx reverse proxy. Do not run API containers directly. Nginx is the only
+service with a host port; APIs and PostgreSQL communicate over the internal
+Docker network.
 
 ## Project structure
 
@@ -138,7 +140,8 @@ service name. Use the same internal port as your Dockerfile:
 ```
 
 Do not add a `ports:` entry for your API. Nginx is the only service that
-publishes a host port.
+publishes a host port. Other containers can reach your API using its Compose
+service name and internal port.
 
 ### 6. Add your API to `nginx.conf`
 
@@ -207,6 +210,7 @@ used.
 All APIs use the same PostgreSQL database. Use the `DATABASE_URL` supplied in
 the group chat. Inside Docker, use the database service name or an external
 hostname; never use `localhost` for a database running in another container.
+PostgreSQL is not published to the host; APIs reach it at `postgres:5432`.
 
 The authentication API creates the `users` table when it starts. Other APIs
 must add their own tables to the same database and must not create a separate
