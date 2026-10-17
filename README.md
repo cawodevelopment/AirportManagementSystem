@@ -1,125 +1,104 @@
-# Airport Management Authentication API
+# Airport Management APIs
 
-This service provides registration, login, logout, and JWT cookie authentication for Flask APIs. All APIs should use the same external database system; containers should not create a separate database for each API.
+This repository contains the authentication API and the other APIs that make
+up the airport management system. All APIs run through Docker Compose behind
+the Nginx reverse proxy. Do not run API containers directly.
 
-## Shared external database
+## Project structure
 
-The service uses SQLAlchemy and connects through the `DATABASE_URL` environment variable. For PostgreSQL, use a URL such as:
+Shared deployment files stay in the repository root. Each API has its own
+subfolder:
 
 ```text
-postgresql+psycopg://username:password@database-host:5432/airport_management
+.
+├── auth/
+│   ├── Dockerfile
+│   ├── app.py
+│   ├── jwt_filter.py
+│   ├── requirements.txt
+│   ├── static/
+│   └── templates/
+├── compose.yaml
+├── nginx.conf
+└── README.md
 ```
 
-Set the same database URL for this service and any other API that needs to use the shared database:
+## Add your API
+
+Follow these steps if you are responsible for creating an API.
+
+### 1. Clone the repository
 
 ```bash
-export DATABASE_URL="postgresql+psycopg://username:password@database-host:5432/airport_management"
+git clone https://github.com/cawodevelopment/CMP5387---AirportManagementSystem.git
+cd CMP5387---AirportManagementSystem
 ```
 
-The database must be reachable from the containers. Do not use `localhost` in `DATABASE_URL` when the database is running in another container or on another machine; use the database service name or external host instead.
+### 2. Create your API folder
 
-The authentication service creates its `users` table when it starts. For production, use a migration tool such as Alembic when changing an existing shared schema. Other APIs should add their own tables to the same database rather than creating another database.
-
-## Authenticate another Flask API
-
-The authentication service stores the JWT in the `access_token_cookie` cookie. The token contains:
-
-```json
-{
-  "sub": "1",
-  "user_id": 1,
-  "role": "USER"
-}
-```
-
-Your API must use the same `JWT_SECRET_KEY` as the authentication service.
-
-### 1. Copy the JWT filter
-
-Copy [jwt_filter.py](./jwt_filter.py) into your Flask API project.
-
-Install the required packages:
+Create a folder in the repository root using the name of your API. For this
+example, the folder is called `your-api`:
 
 ```text
-Flask>=3.1,<4
-Flask-JWT-Extended>=4.7,<5
+your-api/
+├── Dockerfile
+├── app.py
+├── jwt_filter.py
+├── requirements.txt
+├── static/
+└── templates/
 ```
 
-Add them to your API's `requirements.txt`:
+Create these files and folders:
 
-```text
-Flask>=3.1,<4
-Flask-JWT-Extended>=4.7,<5
-```
+- Copy [auth/jwt_filter.py](./auth/jwt_filter.py) into `your-api/jwt_filter.py`.
+- Create `your-api/app.py` for your API.
+- Add every library imported by your API to `your-api/requirements.txt`.
+- Put HTML files in `your-api/templates/`.
+- Put CSS files in `your-api/static/`.
 
-### 2. Configure your Flask API
-
-The `/protected` route below is only an example of a protected route in another Flask API. It is not implemented by this authentication service. Create the route in your own API and add `@jwt_filter` to the endpoints that need authentication.
+Your API must listen on `0.0.0.0`:
 
 ```python
-import os
-
-from flask import Flask, jsonify
-from flask_jwt_extended import JWTManager, get_jwt, get_jwt_identity
-
-from jwt_filter import jwt_filter
-
-app = Flask(__name__)
-app.config.update(
-    JWT_SECRET_KEY=os.environ["JWT_SECRET_KEY"],
-    JWT_TOKEN_LOCATION=["cookies"],
-    JWT_COOKIE_SECURE=os.getenv("JWT_COOKIE_SECURE", "false").lower() == "true",
-    JWT_COOKIE_SAMESITE=os.getenv("JWT_COOKIE_SAMESITE", "Lax"),
-    JWT_COOKIE_CSRF_PROTECT=os.getenv("JWT_COOKIE_CSRF_PROTECT", "true").lower()
-    == "true",
-)
-JWTManager(app)
-
-
-@app.get("/protected")
-@jwt_filter
-def protected():
-    claims = get_jwt()
-    return jsonify(
-        message="Authenticated",
-        user_id=get_jwt_identity(),
-        role=claims["role"],
-    )
-
-
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5001")))
 ```
 
-Apply `@jwt_filter` to every endpoint that requires authentication.
+### 3. Protect your endpoints
 
-Use `get_jwt_identity()` to read the token subject and `get_jwt()` to read the additional claims:
+Import the filter and add `@jwt_filter` to every endpoint that requires a
+logged-in user:
 
 ```python
+from jwt_filter import jwt_filter
+
+
+@app.get("/example")
+@jwt_filter
+def example():
+    return {"message": "This endpoint requires authentication"}
+```
+
+The authentication API stores the JWT in the `access_token_cookie` cookie.
+Your API must use the same `JWT_SECRET_KEY` as the authentication API.
+
+For protected endpoints, use these helpers to read the logged-in user:
+
+```python
+from flask_jwt_extended import get_jwt, get_jwt_identity
+
 user_id = get_jwt_identity()
 claims = get_jwt()
 role = claims["role"]
 ```
 
-### 3. Environment variables
+When CSRF protection is enabled, state-changing requests must also send the
+`csrf_access_token` cookie value in the `X-CSRF-TOKEN` header.
 
-Your API needs these values:
+### 4. Create your Dockerfile
 
-```bash
-export JWT_SECRET_KEY="use-the-same-long-random-secret-as-the-auth-service"
-export PORT=5001
-export JWT_COOKIE_SECURE=false
-export JWT_COOKIE_SAMESITE=Lax
-export JWT_COOKIE_CSRF_PROTECT=true
-```
-
-Use `JWT_COOKIE_SECURE=true` when running behind HTTPS. Both services must use the same `JWT_SECRET_KEY` and compatible cookie settings.
-
-When CSRF protection is enabled, state-changing requests to protected endpoints must also send the `csrf_access_token` cookie value in the `X-CSRF-TOKEN` header.
-
-### 4. Dockerfile for your Flask API
-
-Create a separate `Dockerfile` in your API project:
+Copy [auth/Dockerfile](./auth/Dockerfile) into your API folder and change
+`5001` to your assigned internal port if necessary:
 
 ```dockerfile
 FROM python:3.13-slim
@@ -139,46 +118,109 @@ EXPOSE 5001
 CMD ["python", "app.py"]
 ```
 
-If your API has a browser interface, keep its Jinja files in a `templates/` directory and its CSS, JavaScript, and image files in a `static/` directory. The `COPY` lines above make those directories available to Flask inside the container. Add any other application files or directories your API imports or serves to the Dockerfile as well.
+### 5. Add your API to `compose.yaml`
 
-Build and run your API:
+Add a service under `services:`. Replace `your-api` with your folder and
+service name. Use the same internal port as your Dockerfile:
 
-```bash
-docker build -t my-flask-api .
-
-docker run --rm \
-  --name my-flask-api \
-  -p 5001:5001 \
-  -e PORT=5001 \
-  -e JWT_SECRET_KEY="$JWT_SECRET_KEY" \
-  -e DATABASE_URL="$DATABASE_URL" \
-  -e JWT_COOKIE_SECURE=false \
-  -e JWT_COOKIE_SAMESITE=Lax \
-  -e JWT_COOKIE_CSRF_PROTECT=true \
-  my-flask-api
+```yaml
+  your-api:
+    build:
+      context: ./your-api
+    container_name: your-api
+    expose:
+      - "5001"
+    environment:
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      PORT: "5001"
+    restart: unless-stopped
 ```
 
-## Run the authentication service behind Nginx
+Do not add a `ports:` entry for your API. Nginx is the only service that
+publishes a host port.
 
-The Compose setup runs the authentication API on the internal container network.
-Nginx is the only service exposed to the host and forwards requests to the API.
+### 6. Add your API to `nginx.conf`
 
-Start the API, Nginx reverse proxy, and PostgreSQL:
+Add an upstream inside the `http {}` block. Use the Compose service name and
+the same internal port:
+
+```nginx
+    upstream your_api {
+        server your-api:5001;
+    }
+```
+
+Add a location inside the existing `server {}` block. Choose a unique URL
+prefix:
+
+```nginx
+        location /your-api/ {
+            proxy_pass http://your_api/;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+```
+
+With this example, a request to `/your-api/example` is sent to your API as
+`/example`. Do not remove the existing `auth_api` upstream or its `/` route.
+
+### 7. Run the full application
+
+Use the environment-variable values from the group chat. Replace the example
+values below with the supplied values:
 
 ```bash
-export NGINX_PORT=8080  # Choose the host port for Nginx.
+NGINX_PORT=8080 \
+POSTGRES_IMAGE=postgres:16-alpine \
+POSTGRES_HOST=postgres \
+POSTGRES_PORT=5432 \
+POSTGRES_DB=airport_management \
+POSTGRES_USER=airport_user \
+POSTGRES_PASSWORD=your-postgres-password \
+DATABASE_URL='postgresql+psycopg://airport_user:your-postgres-password@postgres:5432/airport_management' \
+JWT_SECRET_KEY='your-jwt-secret' \
 docker compose up --build
 ```
 
-The proxy is available at `http://localhost:${NGINX_PORT}`. `NGINX_PORT` must
-be set; the API container is not directly accessible from the host.
+This command builds and starts every API, PostgreSQL, and Nginx. Do not use
+`docker build`, `docker run`, or a separate command to start your API.
 
-Register or log in through the proxy:
+Test your API through Nginx:
 
-```bash
-POST http://localhost:8080/register
-POST http://localhost:8080/login
+```text
+http://localhost:8080/your-api/example
 ```
 
-Keep cookie storage enabled in Postman or your browser so the authentication
-cookies are sent through the proxy to the API.
+Keep cookie storage enabled in Postman or your browser so authentication
+cookies are sent through Nginx.
+
+When your API is finished, commit and push your changes to your branch. Tell
+the project owner the URL prefix, internal port, and Compose service name you
+used.
+
+## Shared database
+
+All APIs use the same PostgreSQL database. Use the `DATABASE_URL` supplied in
+the group chat. Inside Docker, use the database service name or an external
+hostname; never use `localhost` for a database running in another container.
+
+The authentication API creates the `users` table when it starts. Other APIs
+must add their own tables to the same database and must not create a separate
+database container or database.
+
+## Authentication API routes
+
+The authentication API is available through the root Nginx route:
+
+```text
+POST http://localhost:8080/register
+POST http://localhost:8080/login
+POST http://localhost:8080/logout
+```
+
+Use the same `JWT_SECRET_KEY` in every API so tokens issued by the
+authentication API can be validated by the other APIs.
