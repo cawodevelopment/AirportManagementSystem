@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Airport Management{% endblock %}
+
+{% block content %}
+<main class="landing">
+    <h1>Welcome back</h1>
+    {% if role == "USER" %}
+    <section class="directories" aria-label="Directories">
+        <p class="section-kicker">Directories</p>
+        <a class="directory-link" href="/documents/">Documents <span aria-hidden="true">↗</span></a>
+    </section>
+    {% endif %}
+</main>
+{% endblock %}

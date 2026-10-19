@@ -20,10 +20,44 @@ subfolder:
 │   ├── requirements.txt
 │   ├── static/
 │   └── templates/
+├── documents/
+├── index/
 ├── compose.yaml
 ├── nginx.conf
 ├── .gitignore
 └── README.md
+```
+
+## Run the application
+
+Run the full application from PowerShell. Replace the example password and
+JWT secret with the values supplied in the shared drive:
+
+```powershell
+$env:NGINX_PORT='8080'; $env:POSTGRES_HOST='postgres'; $env:POSTGRES_PORT='5432'; $env:POSTGRES_DB='airport_management'; $env:POSTGRES_USER='airport_user'; $env:POSTGRES_PASSWORD='your-postgres-password'; $env:DATABASE_URL='postgresql+psycopg://airport_user:your-postgres-password@postgres:5432/airport_management'; $env:JWT_SECRET_KEY='your-jwt-secret'; docker compose up --build
+```
+
+Only Nginx publishes a host port. The API containers are available only on
+the internal Docker network.
+
+Open the authentication page at:
+
+```text
+http://localhost:8080/auth/login
+```
+
+After logging in, the authenticated index page is available at `/`. `USER`
+accounts can open the documents page at `/documents/`.
+
+The documents API uses `/documents` for its JSON and file endpoints. Uploaded
+files are stored in the `documents_uploads` volume, and PostgreSQL data is
+stored in the `postgres_data` volume.
+
+To remove all database and uploaded-file data, stop the stack and remove its
+volumes:
+
+```powershell
+docker compose down -v
 ```
 
 ## Add your API
@@ -119,7 +153,6 @@ COPY app.py jwt_filter.py ./
 COPY templates ./templates
 COPY static ./static
 
-ENV PORT=5001
 EXPOSE 5001
 
 CMD ["python", "app.py"]
@@ -140,7 +173,6 @@ service name. Use the same internal port as your Dockerfile:
     environment:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
       DATABASE_URL: ${DATABASE_URL}
-      PORT: "5001"
     restart: unless-stopped
 ```
 
@@ -174,28 +206,21 @@ unique URL prefix:
 ```
 
 With this example, a request to `/your-api/example` is sent to your API as
-`/example`. Do not remove the existing `/auth/` route.
+`/example`. Do not remove the existing `/auth/`, `/documents`, or root index
+routes.
 
 ### 7. Run the full application
 
-Use the environment-variable values from the group chat. Replace the example
-values below with the supplied values:
+Use the environment-variable values from the shared drive. Replace the example
+values below with the supplied values. In PowerShell, run:
 
-```bash
-NGINX_PORT=8080 \
-POSTGRES_IMAGE=postgres:16-alpine \
-POSTGRES_HOST=postgres \
-POSTGRES_PORT=5432 \
-POSTGRES_DB=airport_management \
-POSTGRES_USER=airport_user \
-POSTGRES_PASSWORD=your-postgres-password \
-DATABASE_URL='postgresql+psycopg://airport_user:your-postgres-password@postgres:5432/airport_management' \
-JWT_SECRET_KEY='your-jwt-secret' \
-docker compose up --build
+```powershell
+$env:NGINX_PORT='8080'; $env:POSTGRES_HOST='postgres'; $env:POSTGRES_PORT='5432'; $env:POSTGRES_DB='airport_management'; $env:POSTGRES_USER='airport_user'; $env:POSTGRES_PASSWORD='your-postgres-password'; $env:DATABASE_URL='postgresql+psycopg://airport_user:your-postgres-password@postgres:5432/airport_management'; $env:JWT_SECRET_KEY='your-jwt-secret'; docker compose up --build
 ```
 
-This command builds and starts every API, PostgreSQL, and Nginx. Do not use
-`docker build`, `docker run`, or a separate command to start your API.
+This command builds and starts the index service, authentication API,
+documents API, PostgreSQL, and Nginx. Do not use `docker build`, `docker run`,
+or a separate command to start an API.
 
 Test your API through Nginx:
 

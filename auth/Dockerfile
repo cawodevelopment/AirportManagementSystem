@@ -9,7 +9,6 @@ COPY app.py jwt_filter.py ./
 COPY templates ./templates
 COPY static ./static
 
-ENV PORT=5000
 EXPOSE 5000
 
 CMD ["python", "app.py"]

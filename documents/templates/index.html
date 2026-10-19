@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Documents | Airport Management{% endblock %}
+
+{% block content %}
+<main class="workspace">
+    <section class="intro">
+        <h1>Personal Documents<span>.</span></h1>
+    </section>
+
+    <section class="toolbar" aria-label="Document controls">
+        <div>
+            <p class="section-kicker">Library</p>
+            <h2>Documents <span id="document-count">0</span></h2>
+        </div>
+        <div class="toolbar-actions">
+            <label class="filter-label" for="category-filter">Filter</label>
+            <select id="category-filter" aria-label="Filter by category">
+                <option value="">All categories</option>
+                <option value="identification">Identification</option>
+                <option value="ticket">Ticket</option>
+                <option value="contract">Contract</option>
+                <option value="invoice">Invoice</option>
+                <option value="report">Report</option>
+                <option value="certificate">Certificate</option>
+                <option value="other">Other</option>
+            </select>
+            <button class="button button-dark" id="open-upload" type="button">Add document <span aria-hidden="true">+</span></button>
+        </div>
+    </section>
+
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <section id="document-list" class="document-list" aria-live="polite"></section>
+    <section id="empty-state" class="empty-state" hidden>
+        <span class="empty-mark" aria-hidden="true">—</span>
+        <h2>No documents</h2>
+        <button class="button button-light" id="empty-upload" type="button">Add a document</button>
+    </section>
+
+    <dialog id="upload-dialog" class="dialog">
+        <form id="upload-form" method="dialog" enctype="multipart/form-data">
+            <div class="dialog-heading">
+                <div><p class="section-kicker">New record</p><h2>Upload a document</h2></div>
+                <button class="icon-button" id="close-upload" type="button" aria-label="Close upload dialog">×</button>
+            </div>
+            <label for="document-file">File <span>PDF, PNG, JPG, TXT or DOCX up to 10 MB</span></label>
+            <input id="document-file" name="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.docx" required>
+            <label for="document-category">Category</label>
+            <select id="document-category" name="category" required>
+                <option value="" selected disabled>Select a category</option>
+                <option value="identification">Identification</option><option value="ticket">Ticket</option><option value="contract">Contract</option><option value="invoice">Invoice</option><option value="report">Report</option><option value="certificate">Certificate</option><option value="other">Other</option>
+            </select>
+            <label for="document-description">Description <span>Optional</span></label>
+            <textarea id="document-description" name="description" rows="3" maxlength="2000" placeholder="Add a note about this file"></textarea>
+            <div class="dialog-actions"><button class="button button-quiet" id="cancel-upload" type="button">Cancel</button><button class="button button-dark" type="submit">Upload document</button></div>
+        </form>
+    </dialog>
+
+    <dialog id="edit-dialog" class="dialog">
+        <form id="edit-form" method="dialog">
+            <div class="dialog-heading">
+                <div><p class="section-kicker">Document details</p><h2>Edit document</h2></div>
+                <button class="icon-button" id="close-edit" type="button" aria-label="Close edit dialog">×</button>
+            </div>
+            <input id="edit-id" type="hidden">
+            <label for="edit-category">Category</label>
+            <select id="edit-category" required><option value="identification">Identification</option><option value="ticket">Ticket</option><option value="contract">Contract</option><option value="invoice">Invoice</option><option value="report">Report</option><option value="certificate">Certificate</option><option value="other">Other</option></select>
+            <label for="edit-description">Description</label>
+            <textarea id="edit-description" rows="4" maxlength="2000"></textarea>
+            <div class="dialog-actions"><button class="button button-quiet" id="cancel-edit" type="button">Cancel</button><button class="button button-dark" type="submit">Save changes</button></div>
+        </form>
+    </dialog>
+</main>
+{% endblock %}

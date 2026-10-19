@@ -1,19 +1,11 @@
 from __future__ import annotations
-
 import os
 from datetime import datetime
 from typing import Any, TypeAlias
-
 import bcrypt
 from flasgger import Swagger
 from flask import Flask, jsonify, redirect, render_template, request, url_for
-from flask_jwt_extended import (
-    JWTManager,
-    create_access_token,
-    get_jwt,
-    jwt_required,
-    set_access_cookies,
-)
+from flask_jwt_extended import JWTManager, create_access_token, get_jwt, jwt_required, set_access_cookies
 from sqlalchemy import String, create_engine, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -39,19 +31,16 @@ class User(Base):
         server_default=func.current_timestamp(), nullable=False
     )
 
-
 def _required_env(name: str) -> str:
     value = os.getenv(name)
     if not value:
         raise RuntimeError(f"{name} must be set before starting the service")
     return value
 
-
 def _create_session_factory() -> sessionmaker[Session]:
     engine = create_engine(_required_env("DATABASE_URL"))
     Base.metadata.create_all(engine)
     return sessionmaker(bind=engine, expire_on_commit=False)
-
 
 def _json_user(user: User) -> dict[str, Any]:
     return {
@@ -63,7 +52,6 @@ def _json_user(user: User) -> dict[str, Any]:
         "created_at": user.created_at.isoformat(),
     }
 
-
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_prefix=1, x_proto=1)
 app.config.update(
@@ -71,8 +59,7 @@ app.config.update(
     JWT_TOKEN_LOCATION=["cookies"],
     JWT_COOKIE_SECURE=os.getenv("JWT_COOKIE_SECURE", "false").lower() == "true",
     JWT_COOKIE_SAMESITE=os.getenv("JWT_COOKIE_SAMESITE", "Lax"),
-    JWT_COOKIE_CSRF_PROTECT=os.getenv("JWT_COOKIE_CSRF_PROTECT", "true").lower()
-    == "true",
+    JWT_COOKIE_CSRF_PROTECT=os.getenv("JWT_COOKIE_CSRF_PROTECT", "true").lower() == "true",
     SWAGGER={
         "title": "Airport Management Authentication API",
         "uiversion": 3,

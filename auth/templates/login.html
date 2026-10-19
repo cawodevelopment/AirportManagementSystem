@@ -14,11 +14,11 @@
     <button type="submit">Login</button>
 </form>
 <p id="message"></p>
-<a href="{{ url_for('register') }}">Need an account? Register</a>
+<a href="/auth/register">Need an account? Register</a>
 <script>
 document.getElementById("login-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const response = await fetch("/login", {
+    const response = await fetch("/auth/login", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify(Object.fromEntries(new FormData(event.target)))
