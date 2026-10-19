@@ -30,10 +30,14 @@ subfolder:
 
 Follow these steps if you are responsible for creating an API.
 
-### 1. Clone the repository
+### 1. Fork and clone the repository
+
+First, fork this repository on GitHub. Then clone your own fork so that your
+changes are made in your copy of the project rather than directly in the main
+repository. Replace `your-github-username` with your GitHub username:
 
 ```bash
-git clone https://github.com/cawodevelopment/CMP5387---AirportManagementSystem.git
+git clone https://github.com/your-github-username/CMP5387---AirportManagementSystem.git
 cd CMP5387---AirportManagementSystem
 ```
 
