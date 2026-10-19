@@ -34,7 +34,7 @@ Run the full application from PowerShell. Replace the example password and
 JWT secret with the values supplied in the shared drive:
 
 ```powershell
-$env:NGINX_PORT='8080'; $env:POSTGRES_HOST='postgres'; $env:POSTGRES_PORT='5432'; $env:POSTGRES_DB='airport_management'; $env:POSTGRES_USER='airport_user'; $env:POSTGRES_PASSWORD='your-postgres-password'; $env:DATABASE_URL='postgresql+psycopg://airport_user:your-postgres-password@postgres:5432/airport_management'; $env:JWT_SECRET_KEY='your-jwt-secret'; docker compose up --build
+$env:NGINX_PORT='8080'; $env:POSTGRES_DB='airport_management'; $env:POSTGRES_USER='airport_user'; $env:POSTGRES_PASSWORD='your-postgres-password'; $env:DATABASE_URL='postgresql+psycopg://airport_user:your-postgres-password@postgres:5432/airport_management'; $env:JWT_SECRET_KEY='your-jwt-secret'; docker compose up --build
 ```
 
 Only Nginx publishes a host port. The API containers are available only on
@@ -215,7 +215,7 @@ Use the environment-variable values from the shared drive. Replace the example
 values below with the supplied values. In PowerShell, run:
 
 ```powershell
-$env:NGINX_PORT='8080'; $env:POSTGRES_HOST='postgres'; $env:POSTGRES_PORT='5432'; $env:POSTGRES_DB='airport_management'; $env:POSTGRES_USER='airport_user'; $env:POSTGRES_PASSWORD='your-postgres-password'; $env:DATABASE_URL='postgresql+psycopg://airport_user:your-postgres-password@postgres:5432/airport_management'; $env:JWT_SECRET_KEY='your-jwt-secret'; docker compose up --build
+$env:NGINX_PORT='8080'; $env:POSTGRES_DB='airport_management'; $env:POSTGRES_USER='airport_user'; $env:POSTGRES_PASSWORD='your-postgres-password'; $env:DATABASE_URL='postgresql+psycopg://airport_user:your-postgres-password@postgres:5432/airport_management'; $env:JWT_SECRET_KEY='your-jwt-secret'; docker compose up --build
 ```
 
 This command builds and starts the index service, authentication API,
