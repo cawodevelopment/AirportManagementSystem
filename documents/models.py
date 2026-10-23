@@ -30,7 +30,7 @@ class Document(db.Model):
         index=True,
     )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     storage_key: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     content_type: Mapped[str] = mapped_column(String(255), nullable=False)
