@@ -76,12 +76,6 @@ session_factory = _create_session_factory()
 JWTManager(app)
 Swagger(app)
 
-@app.get("/")
-@jwt_required()
-def home():
-    claims = get_jwt()
-    return render_template("index.html", logged_in=True)
-
 @app.route("/register", methods=["GET", "POST"])
 def register() -> JsonResponse:
     if request.method == "GET":
@@ -168,7 +162,7 @@ def login() -> JsonResponse:
     )
     return response, 200
 
-@app.post("/logout")
+@app.route("/logout", methods=["POST"])
 def logout() -> JsonResponse:
     response = redirect(url_for("login"))
     response.delete_cookie("access_token_cookie")
