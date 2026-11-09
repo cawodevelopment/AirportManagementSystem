@@ -59,7 +59,7 @@ def create_app() -> Flask:
             verify_jwt_in_request()
         except JWTExtendedException:
             return redirect("/auth/login")
-        if get_jwt().get("role") != "USER":
+        if get_jwt().get("role") != "PASSENGER":
             return redirect("/")
         return render_template("index.html")
 

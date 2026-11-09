@@ -5,10 +5,13 @@
 {% block content %}
 <main class="landing">
     <h1>Welcome back</h1>
-    {% if role == "USER" %}
+    {% if role == "PASSENGER" %}
     <section class="directories" aria-label="Directories">
         <p class="section-kicker">Directories</p>
+        <a class="directory-link" href="/users/">My account <span aria-hidden="true">↗</span></a>
+        {% if role == "PASSENGER" %}
         <a class="directory-link" href="/documents/">Documents <span aria-hidden="true">↗</span></a>
+        {% endif %}
     </section>
     {% endif %}
 </main>

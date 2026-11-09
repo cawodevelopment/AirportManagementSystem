@@ -21,6 +21,7 @@ subfolder:
 │   ├── static/
 │   └── templates/
 ├── documents/
+├── users/
 ├── index/
 ├── compose.yaml
 ├── nginx.conf
@@ -46,12 +47,28 @@ Open the authentication page at:
 http://localhost:8080/auth/login
 ```
 
-After logging in, the authenticated index page is available at `/`. `USER`
-accounts can open the documents page at `/documents/`.
+After logging in, the authenticated index page is available at `/`.
+`PASSENGER` accounts can open the documents page at `/documents/`.
+`PASSENGER`, `CABIN_CREW`, and `PILOT` accounts can open the account page at
+`/users/` and use `GET`, `PUT`, and `DELETE /users/me` for their own details.
+New registrations default to the `PASSENGER` role; `CABIN_CREW` and `PILOT`
+roles can be assigned to accounts by an administrator.
 
 The documents API uses `/documents` for its JSON and file endpoints. Uploaded
 files are stored in the `documents_uploads` volume, and PostgreSQL data is
 stored in the `postgres_data` volume.
+
+The authentication API owns creation of the shared `users` table, and the
+documents API owns creation of the `documents` table. The users API uses both
+tables but does not create or alter them.
+
+The users account page is available at `/users/`. Passenger account operations
+use `/users/me`: `GET` returns the account, `PUT` updates
+`first_name`, `last_name`, `email`, and/or `password`, and `DELETE` removes
+the passenger account, its uploaded documents, and the authentication cookies.
+Admins can list accounts with `/users/api/users` and manage any other account
+with the same `GET`, `PUT`, and `DELETE` methods at `/users/<id>`.
+Admins cannot use that endpoint for their own account.
 
 To remove all database and uploaded-file data, stop the stack and remove its
 volumes:

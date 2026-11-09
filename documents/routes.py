@@ -8,7 +8,7 @@ import services
 app = Blueprint("documents", __name__)
 
 def require_user_role():
-        if get_jwt().get("role") != "USER":
+        if get_jwt().get("role") != "PASSENGER":
                 return redirect("/")
         return None
 
