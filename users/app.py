@@ -21,8 +21,9 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 from jwt_filter import jwt_filter
 
 JsonResponse: TypeAlias = tuple[Any, int]
-SELF_SERVICE_ROLES = {"PASSENGER", "CABIN_CREW", "PILOT"}
+SELF_SERVICE_ROLES = {"PASSENGER", "AIRLINE_STAFF", "PILOT", "CHECK_IN_AGENT"}
 ROLES = SELF_SERVICE_ROLES | {"ADMIN"}
+AIRLINE_ROLES = {"PILOT", "AIRLINE_STAFF"}
 
 
 class Base(DeclarativeBase):
@@ -45,6 +46,14 @@ class User(Base):
     )
 
 
+class AirlineAssignment(Base):
+    __tablename__ = "airline_assignments"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(unique=True, nullable=False, index=True)
+    airline_id: Mapped[int] = mapped_column(nullable=False, index=True)
+
+
 class Document(Base):
     __tablename__ = "documents"
 
@@ -62,6 +71,7 @@ def _required_env(name: str) -> str:
 
 def _create_session_factory() -> sessionmaker[Session]:
     engine = create_engine(_required_env("DATABASE_URL"))
+    AirlineAssignment.__table__.create(engine, checkfirst=True)
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
@@ -149,7 +159,8 @@ def account_page():
 @app.route("/me", methods=["GET", "PUT", "DELETE"])
 @jwt_filter
 def current_account() -> JsonResponse:
-    if get_jwt().get("role") not in SELF_SERVICE_ROLES:
+    current_role = get_jwt().get("role")
+    if current_role not in ROLES:
         return jsonify(error="This role cannot use the /me endpoint"), 403
 
     if request.method == "GET":
@@ -177,7 +188,7 @@ def current_account() -> JsonResponse:
         return error
     assert payload is not None
 
-    allowed_fields = {"first_name", "last_name", "email", "password"}
+    allowed_fields = {"first_name", "last_name", "email", "password", "role"}
     unknown_fields = set(payload) - allowed_fields
     if unknown_fields:
         return jsonify(error="Unsupported account field"), 400
@@ -205,6 +216,15 @@ def current_account() -> JsonResponse:
         changes["password_hash"] = bcrypt.hashpw(
             password.encode("utf-8"), bcrypt.gensalt()
         ).decode("utf-8")
+    if "role" in payload:
+        if current_role != "ADMIN":
+            return jsonify(error="Only admins can change roles"), 403
+        role = _validate_text(payload, "role")
+        if role not in ROLES:
+            return jsonify(
+                error="role must be ADMIN, PASSENGER, AIRLINE_STAFF, PILOT, or CHECK_IN_AGENT"
+            ), 400
+        changes["role"] = role
     with session_factory() as session:
         user = session.get(User, _current_user_id())
         if user is None:
@@ -226,8 +246,6 @@ def current_account() -> JsonResponse:
 def admin_account(user_id: int) -> JsonResponse:
     if not _is_admin():
         return jsonify(error="Admin access required"), 403
-    if user_id == _current_user_id():
-        return jsonify(error="Admins cannot manage their own account here"), 403
 
     if request.method == "GET":
         with session_factory() as session:
@@ -282,7 +300,9 @@ def admin_account(user_id: int) -> JsonResponse:
     if "role" in payload:
         role = _validate_text(payload, "role")
         if role not in ROLES:
-            return jsonify(error="role must be ADMIN, PASSENGER, CABIN_CREW, or PILOT"), 400
+            return jsonify(
+                error="role must be ADMIN, PASSENGER, AIRLINE_STAFF, PILOT, or CHECK_IN_AGENT"
+            ), 400
         changes["role"] = role
 
     with session_factory() as session:
@@ -297,6 +317,116 @@ def admin_account(user_id: int) -> JsonResponse:
             session.rollback()
             return jsonify(error="A user with that email already exists"), 409
         return jsonify(user=_json_user(user)), 200
+
+
+@app.post("/")
+@jwt_filter
+def create_user() -> JsonResponse:
+    if not _is_admin():
+        return jsonify(error="Admin access required"), 403
+
+    payload, error = _request_payload()
+    if error is not None:
+        return error
+    assert payload is not None
+
+    allowed_fields = {"first_name", "last_name", "email", "password", "role"}
+    unknown_fields = set(payload) - allowed_fields
+    if unknown_fields:
+        return jsonify(error="Unsupported account field"), 400
+
+    required_fields = ("first_name", "last_name", "email", "password")
+    if any(_validate_text(payload, field) is None for field in required_fields):
+        return jsonify(
+            error="first_name, last_name, email, and password are required"
+        ), 400
+
+    first_name = _validate_text(payload, "first_name")
+    last_name = _validate_text(payload, "last_name")
+    email = _validate_text(payload, "email")
+    password = _validate_text(payload, "password")
+    assert first_name is not None
+    assert last_name is not None
+    assert email is not None
+    assert password is not None
+    if "@" not in email:
+        return jsonify(error="email must be a valid email address"), 400
+    if len(password) < 8:
+        return jsonify(error="password must be at least 8 characters"), 400
+
+    role = payload.get("role", "PASSENGER")
+    if not isinstance(role, str) or role not in ROLES:
+        return jsonify(
+            error="role must be ADMIN, PASSENGER, AIRLINE_STAFF, PILOT, or CHECK_IN_AGENT"
+        ), 400
+
+    user = User(
+        first_name=first_name,
+        last_name=last_name,
+        email=email.lower(),
+        password_hash=bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode(
+            "utf-8"
+        ),
+        role=role,
+    )
+    with session_factory() as session:
+        session.add(user)
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            return jsonify(error="A user with that email already exists"), 409
+        return jsonify(user=_json_user(user)), 201
+
+
+@app.post("/airline")
+@jwt_filter
+def assign_airline() -> JsonResponse:
+    if not _is_admin():
+        return jsonify(error="Admin access required"), 403
+
+    payload, error = _request_payload()
+    if error is not None:
+        return error
+    assert payload is not None
+
+    user_id = payload.get("user_id")
+    airline_id = payload.get("airline_id")
+    if (
+        not isinstance(user_id, int)
+        or isinstance(user_id, bool)
+        or user_id < 1
+        or not isinstance(airline_id, int)
+        or isinstance(airline_id, bool)
+        or airline_id < 1
+    ):
+        return jsonify(error="user_id and airline_id must be positive integers"), 400
+
+    with session_factory() as session:
+        user = session.get(User, user_id)
+        if user is None:
+            return jsonify(error="User account not found"), 404
+        if user.role not in AIRLINE_ROLES:
+            return jsonify(
+                error="Only PILOT or AIRLINE_STAFF users can be assigned to an airline"
+            ), 400
+        if session.query(AirlineAssignment).filter_by(user_id=user_id).first():
+            return jsonify(error="User is already assigned to an airline"), 409
+
+        assignment = AirlineAssignment(user_id=user_id, airline_id=airline_id)
+        session.add(assignment)
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            return jsonify(error="User is already assigned to an airline"), 409
+        return jsonify(
+            assignment={
+                "id": assignment.id,
+                "user_id": assignment.user_id,
+                "airline_id": assignment.airline_id,
+            }
+        ), 201
 
 
 @app.get("/api/users")

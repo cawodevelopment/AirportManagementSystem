@@ -49,10 +49,11 @@ http://localhost:8080/auth/login
 
 After logging in, the authenticated index page is available at `/`.
 `PASSENGER` accounts can open the documents page at `/documents/`.
-`PASSENGER`, `CABIN_CREW`, and `PILOT` accounts can open the account page at
-`/users/` and use `GET`, `PUT`, and `DELETE /users/me` for their own details.
-New registrations default to the `PASSENGER` role; `CABIN_CREW` and `PILOT`
-roles can be assigned to accounts by an administrator.
+All roles can open the account page at `/users/` and use `GET`, `PUT`, and
+`DELETE /users/me` for their own details.
+New registrations and users created by an administrator default to the
+`PASSENGER` role. Administrators can assign the `AIRLINE_STAFF`, `PILOT`,
+`CHECK_IN_AGENT`, and `ADMIN` roles.
 
 The documents API uses `/documents` for its JSON and file endpoints. Uploaded
 files are stored in the `documents_uploads` volume, and PostgreSQL data is
@@ -66,8 +67,10 @@ The users account page is available at `/users/`. Passenger account operations
 use `/users/me`: `GET` returns the account, `PUT` updates
 `first_name`, `last_name`, `email`, and/or `password`, and `DELETE` removes
 the passenger account, its uploaded documents, and the authentication cookies.
-Admins can list accounts with `/users/api/users` and manage any other account
-with the same `GET`, `PUT`, and `DELETE` methods at `/users/<id>`.
+Admins can create users with `POST /users`, list accounts with
+`/users/api/users`, and manage accounts with `GET`, `PUT`, and `DELETE` at
+`/users/<id>`. A pilot or airline staff member can be assigned to an airline
+with `POST /users/airline`; the request contains `user_id` and `airline_id`.
 Admins cannot use that endpoint for their own account.
 
 To remove all database and uploaded-file data, stop the stack and remove its
