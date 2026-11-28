@@ -4,7 +4,8 @@ This repository contains the authentication API and the other APIs that make
 up the airport management system. All APIs run through Docker Compose behind
 the Nginx reverse proxy. Do not run API containers directly. Nginx is the only
 service with a host port; APIs and PostgreSQL communicate over the internal
-Docker network.
+Docker network. Nginx routes each API's base prefix to its service and strips
+that prefix before forwarding; API routes define the remaining path segments.
 
 ## Project structure
 
@@ -205,32 +206,24 @@ service name and internal port.
 
 ### 6. Add your API to `nginx.conf`
 
-The authentication API is already configured at `/auth/`. Its upstream uses
-the Compose service name and internal port:
-
-```nginx
-    upstream your_api {
-        server your-api:5001;
-    }
-```
-
 Add a location inside the existing `server {}` block for your API. Choose a
-unique URL prefix:
+unique URL prefix. Use the Compose service name and internal port directly.
+Nginx strips the prefix, so define Flask routes for the remaining path:
 
 ```nginx
-        location /your-api/ {
-            proxy_pass http://your_api/;
+        location /your-api {
+            proxy_pass http://your-api:5001/;
             proxy_http_version 1.1;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
             proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-Prefix /your-api;
         }
 ```
 
 With this example, a request to `/your-api/example` is sent to your API as
-`/example`. Do not remove the existing `/auth/`, `/documents`, or root index
-routes.
+`/example`. Do not remove the existing API or root index routes.
 
 ### 7. Run the full application
 

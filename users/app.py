@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from jwt_filter import jwt_filter
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 JsonResponse: TypeAlias = tuple[Any, int]
 SELF_SERVICE_ROLES = {"PASSENGER", "AIRLINE_STAFF", "PILOT", "CHECK_IN_AGENT"}
@@ -127,6 +128,7 @@ def _validate_text(payload: dict[str, Any], field: str) -> str | None:
 
 
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_prefix=1, x_proto=1)
 app.config.update(
     JWT_SECRET_KEY=_required_env("JWT_SECRET_KEY"),
     JWT_TOKEN_LOCATION=["cookies"],
@@ -136,6 +138,7 @@ app.config.update(
     SWAGGER={
         "title": "Airport Management Users API",
         "uiversion": 3,
+        "specs_route": "/apidocs/",
         "securityDefinitions": {
             "cookieAuth": {
                 "type": "apiKey",

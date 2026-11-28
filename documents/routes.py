@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, redirect, request, send_file
+from flask import Blueprint, jsonify, redirect, render_template, request, send_file
 from flask_jwt_extended import get_jwt, get_jwt_identity
 from marshmallow import ValidationError
 from jwt_filter import jwt_filter
@@ -18,9 +18,14 @@ def current_user_id() -> int:
 def validation_error_response(error: ValidationError):
         return jsonify(error="Validation failed", details=error.messages), 422
 
-@app.get("/documents")
+@app.get("/")
 @jwt_filter
 def list_documents():
+    if request.accept_mimetypes["text/html"] > request.accept_mimetypes["application/json"]:
+        role_redirect = require_user_role()
+        if role_redirect:
+            return role_redirect
+        return render_template("index.html")
     role_redirect = require_user_role()
     if role_redirect:
             return role_redirect
@@ -31,7 +36,7 @@ def list_documents():
     documents = services.list_documents(current_user_id(), category=args.get("category"))
     return jsonify(DocumentSchema(many=True).dump(documents))
 
-@app.post("/documents")
+@app.post("/")
 @jwt_filter
 def upload_document():
     role_redirect = require_user_role()
@@ -54,7 +59,7 @@ def upload_document():
             return jsonify(error=str(error)), 400
     return jsonify(DocumentSchema().dump(document)), 201
 
-@app.get("/documents/<int:document_id>")
+@app.get("/<int:document_id>")
 @jwt_filter
 def get_document(document_id: int):
     role_redirect = require_user_role()
@@ -73,7 +78,7 @@ def get_document(document_id: int):
             as_attachment=False,
     )
 
-@app.put("/documents/<int:document_id>")
+@app.put("/<int:document_id>")
 @jwt_filter
 def update_document(document_id: int):
     role_redirect = require_user_role()
@@ -88,7 +93,7 @@ def update_document(document_id: int):
             return validation_error_response(error)
     return jsonify(DocumentSchema().dump(services.update_document(document, changes)))
 
-@app.delete("/documents/<int:document_id>")
+@app.delete("/<int:document_id>")
 @jwt_filter
 def delete_document(document_id: int):
     role_redirect = require_user_role()

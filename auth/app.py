@@ -63,6 +63,7 @@ app.config.update(
     SWAGGER={
         "title": "Airport Management Authentication API",
         "uiversion": 3,
+        "specs_route": "/apidocs/",
         "securityDefinitions": {
             "cookieAuth": {
                 "type": "apiKey",
@@ -75,6 +76,10 @@ app.config.update(
 session_factory = _create_session_factory()
 JWTManager(app)
 Swagger(app)
+
+@app.get("/")
+def auth_root():
+    return redirect(url_for("login"))
 
 @app.route("/register", methods=["GET", "POST"])
 def register() -> JsonResponse:

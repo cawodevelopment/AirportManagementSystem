@@ -2,13 +2,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from flasgger import Swagger
-from flask import Flask, redirect, render_template
+from flask import Flask
 from flask_jwt_extended import JWTManager
-from flask_jwt_extended import get_jwt, verify_jwt_in_request
-from flask_jwt_extended.exceptions import JWTExtendedException
 from extensions import db
-from models import Document
 from routes import app as routes_app
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 def _required_env(name: str) -> str:
     value = os.getenv(name)
@@ -17,7 +15,8 @@ def _required_env(name: str) -> str:
     return value
 
 def create_app() -> Flask:
-    app = Flask(__name__, static_url_path="/documents/static")
+    app = Flask(__name__)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_prefix=1, x_proto=1)
     upload_folder = Path(os.getenv("UPLOAD_FOLDER", "/app/uploads"))
     upload_folder.mkdir(parents=True, exist_ok=True)
 
@@ -52,16 +51,6 @@ def create_app() -> Flask:
 
     with app.app_context():
         db.create_all()
-
-    @app.get("/documents/")
-    def documents_page():
-        try:
-            verify_jwt_in_request()
-        except JWTExtendedException:
-            return redirect("/auth/login")
-        if get_jwt().get("role") != "PASSENGER":
-            return redirect("/")
-        return render_template("index.html")
 
     return app
 
