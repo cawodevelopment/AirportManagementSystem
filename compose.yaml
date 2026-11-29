@@ -11,9 +11,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      UPLOAD_FOLDER: /app/uploads
-    volumes:
-      - documents_uploads:/app/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -81,9 +78,23 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      UPLOAD_FOLDER: /app/uploads
-    volumes:
-      - documents_uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  flights-api:
+    build:
+      context: ./flights
+    container_name: flights-api
+    expose:
+      - "5005"
+    environment:
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on:
       postgres:
         condition: service_healthy
@@ -102,6 +113,7 @@ services:
       - index-api
       - users-api
       - aircrafts-api
+      - flights-api
     restart: unless-stopped
 
   postgres:

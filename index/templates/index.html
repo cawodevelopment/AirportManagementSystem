@@ -8,12 +8,16 @@
     {% if role == "PASSENGER" or role in ["ADMIN", "AIRLINE_STAFF", "PILOT"] %}
     <section class="directories" aria-label="Directories">
         <p class="section-kicker">Directories</p>
+        <a class="directory-link" href="/flights/">Flights</a>
+        {% if role == "ADMIN" %}
+        <a class="directory-link" href="/users/">Users</a>
+        {% endif %}
         {% if role == "PASSENGER" %}
-        <a class="directory-link" href="/users/">My account <span aria-hidden="true">↗</span></a>
-        <a class="directory-link" href="/documents/">Documents <span aria-hidden="true">↗</span></a>
+        <a class="directory-link" href="/users/">My account</a>
+        <a class="directory-link" href="/documents/">Documents</a>
         {% endif %}
         {% if role in ["ADMIN", "AIRLINE_STAFF", "PILOT"] %}
-        <a class="directory-link" href="/aircrafts/">Aircraft <span aria-hidden="true">↗</span></a>
+        <a class="directory-link" href="/aircrafts/">Aircraft</a>
         {% endif %}
     </section>
     {% endif %}

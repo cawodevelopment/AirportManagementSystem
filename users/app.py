@@ -249,6 +249,8 @@ def current_account() -> JsonResponse:
 def admin_account(user_id: int) -> JsonResponse:
     if not _is_admin():
         return jsonify(error="Admin access required"), 403
+    if user_id == _current_user_id():
+        return jsonify(error="Admins cannot manage their own account here"), 403
 
     if request.method == "GET":
         with session_factory() as session:

@@ -20,16 +20,27 @@
 
         <main class="workspace">
             <section class="intro">
-                <h1>{% if is_admin %}Manage user{% else %}Your account{% endif %}<span>.</span></h1>
+                <h1>{% if is_admin %}Users{% else %}Your account{% endif %}<span>.</span></h1>
             </section>
 
-            <form id="account-form" class="account-card">
-                {% if is_admin %}
-                <label for="user-select">Account</label>
-                <select id="user-select" class="user-select" required>
-                    <option value="">Loading accounts...</option>
-                </select>
-                {% endif %}
+            {% if is_admin %}
+            <section class="user-directory" aria-label="User accounts">
+                <div class="table-wrap">
+                    <table class="user-list">
+                        <thead>
+                            <tr><th>Name</th><th>Email</th><th>Role</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="user-list">
+                            <tr><td colspan="4">Loading users...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+            {% endif %}
+
+            <div id="notice" class="notice" role="status" aria-live="polite"></div>
+            <form id="account-form" class="account-card" {% if is_admin %}hidden{% endif %}>
+                {% if is_admin %}<h2 id="account-title">Manage user</h2>{% endif %}
                 <div class="form-grid">
                     <label for="first-name">First name</label>
                     <input id="first-name" name="first_name" autocomplete="given-name" required>
@@ -43,10 +54,10 @@
                     <label for="password">New password <span>Optional</span></label>
                     <input id="password" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="Leave blank to keep your password">
                 </div>
-                <div id="notice" class="notice" role="status" aria-live="polite"></div>
                 <div class="form-actions">
                     <button class="button button-dark" type="submit">Save changes</button>
-                    <button class="button button-danger" id="delete-account" type="button">Delete account</button>
+                    {% if is_admin %}<button class="button button-danger" id="cancel-edit" type="button">Back to users</button>{% endif %}
+                    <button class="button button-danger" id="delete-account" type="button">{% if is_admin %}Delete user{% else %}Delete account{% endif %}</button>
                 </div>
             </form>
         </main>

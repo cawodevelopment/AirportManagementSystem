@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Flights | Airport Management</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body data-can-modify="{{ 'true' if can_modify else 'false' }}">
+<div class="page-shell">
+    <header class="topbar">
+        <a class="brand" href="/">Flight Management</a>
+        <div class="topbar-actions">
+            <a class="back-link" href="/">Main menu</a>
+            <form action="/auth/logout" method="post">
+                <button class="logout-button" type="submit">Logout</button>
+            </form>
+        </div>
+    </header>
+<main class="workspace">
+        <section class="intro">
+            <h1>Flight management<span>.</span></h1>
+        </section>
+    <div id="message" class="message" role="status">Loading flights…</div>
+    {% if can_modify %}
+    <section class="panel">
+        <h2>Schedule a flight</h2>
+        <form id="flight-form" class="form-grid">
+            <label>Flight number
+                <input name="flight_number" maxlength="8" pattern="[A-Za-z0-9]{2,8}" required>
+            </label>
+            <label>Airline ID <span class="muted">(required for admins)</span>
+                <input name="airline_id" type="number" min="1">
+            </label>
+            <label>Aircraft ID
+                <input name="aircraft_id" type="number" min="1" required>
+            </label>
+            <label>Pilot user ID <span class="muted">(optional)</span>
+                <input name="user_id" type="number" min="1">
+            </label>
+            <label>Departure airport
+                <input name="departure_airport" maxlength="3" pattern="[A-Za-z]{3}" placeholder="LHR" required>
+            </label>
+            <label>Arrival airport
+                <input name="arrival_airport" maxlength="3" pattern="[A-Za-z]{3}" placeholder="JFK" required>
+            </label>
+            <label>Departure time
+                <input name="departure_time" type="datetime-local" required>
+            </label>
+            <label>Arrival time
+                <input name="arrival_time" type="datetime-local" required>
+            </label>
+            <label>Departure gate <span class="muted">(optional)</span>
+                <input name="departure_gate" maxlength="10">
+            </label>
+            <label>Arrival gate <span class="muted">(optional)</span>
+                <input name="arrival_gate" maxlength="10">
+            </label>
+            <button type="submit">Schedule flight</button>
+        </form>
+    </section>
+    {% endif %}
+    <section class="panel">
+        <div class="toolbar">
+            <h2>Flight schedule</h2>
+            <label>Filter by status
+                <select id="status-filter">
+                    <option value="">All statuses</option>
+                    <option value="scheduled">Scheduled</option>
+                    <option value="delayed">Delayed</option>
+                    <option value="boarding">Boarding</option>
+                    <option value="departed">Departed</option>
+                    <option value="arrived">Arrived</option>
+                    <option value="cancelled">Cancelled</option>
+                </select>
+            </label>
+            <button id="refresh" class="secondary" type="button">Refresh</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Flight</th><th>Route</th><th>Departure</th><th>Arrival</th><th>Aircraft</th><th>Status</th><th>Seats left</th>{% if can_modify %}<th>Action</th>{% endif %}</tr></thead>
+                <tbody id="flight-list"><tr><td colspan="{{ 8 if can_modify else 7 }}">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+</div>
+<script>
+    const api = "/flights/";
+    const canModify = document.body.dataset.canModify === "true";
+    const columnCount = canModify ? 8 : 7;
+    const message = document.querySelector("#message");
+    const list = document.querySelector("#flight-list");
+
+    function showMessage(text, isError = false) {
+        message.textContent = text;
+        message.classList.toggle("error", isError);
+    }
+
+    function escapeHtml(value) {
+        return String(value ?? "").replace(/[&<>"']/g, char => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[char]);
+    }
+
+    function csrfToken() {
+        const cookie = document.cookie.split("; ").find(item => item.startsWith("csrf_access_token="));
+        return cookie ? decodeURIComponent(cookie.split("=").slice(1).join("=")) : "";
+    }
+
+    async function requestJson(url, options = {}) {
+        const headers = new Headers(options.headers || {});
+        if (options.body) {
+            headers.set("Content-Type", "application/json");
+            headers.set("X-CSRF-TOKEN", csrfToken());
+        }
+        const response = await fetch(url, { ...options, headers, credentials: "same-origin" });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            const detail = body.error?.message || body.error || `Request failed (${response.status})`;
+            if (response.status === 401) {
+                window.location.assign("/auth/login");
+                throw new Error("Please sign in again.");
+            }
+            throw new Error(detail);
+        }
+        return body;
+    }
+
+    function formValues(form) {
+        const data = Object.fromEntries(new FormData(form));
+        for (const field of ["airline_id", "aircraft_id", "user_id"]) {
+            if (data[field] === "") delete data[field];
+            else if (data[field] !== undefined) data[field] = Number(data[field]);
+        }
+        for (const field of ["departure_time", "arrival_time"]) {
+            if (data[field]) data[field] = new Date(data[field]).toISOString();
+        }
+        for (const field of ["departure_gate", "arrival_gate"]) {
+            if (data[field] === "") delete data[field];
+        }
+        return data;
+    }
+
+    function displayTime(value) {
+        if (!value) return "—";
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? escapeHtml(value) : escapeHtml(date.toLocaleString());
+    }
+
+    function renderFlights(flights) {
+        if (!flights.length) {
+            list.innerHTML = `<tr><td colspan="${columnCount}" class="muted">No flights found.</td></tr>`;
+            return;
+        }
+        list.innerHTML = flights.map(flight => {
+            const actions = canModify
+                ? `<td>${["scheduled", "delayed"].includes(flight.status)
+                    ? `<button class="danger" data-cancel-id="${escapeHtml(flight.id)}" type="button">Cancel</button>`
+                    : "—"}</td>`
+                : "";
+            return `
+            <tr>
+                <td>${escapeHtml(flight.flight_number)}<br><span class="muted">ID ${escapeHtml(flight.id)}</span></td>
+                <td>${escapeHtml(flight.departure_airport)} → ${escapeHtml(flight.arrival_airport)}</td>
+                <td>${displayTime(flight.departure_time)}${flight.departure_gate ? `<br>Gate ${escapeHtml(flight.departure_gate)}` : ""}</td>
+                <td>${displayTime(flight.arrival_time)}${flight.arrival_gate ? `<br>Gate ${escapeHtml(flight.arrival_gate)}` : ""}</td>
+                <td>${escapeHtml(flight.aircraft_id)}</td>
+                <td>${escapeHtml(flight.status)}</td>
+                <td>${flight.seats_left === undefined ? "—" : escapeHtml(flight.seats_left)}</td>
+                ${actions}
+            </tr>`;
+        }).join("");
+    }
+
+    async function loadFlights() {
+        list.innerHTML = `<tr><td colspan="${columnCount}">Loading…</td></tr>`;
+        try {
+            const query = new URLSearchParams({ per_page: "100" });
+            const status = document.querySelector("#status-filter").value;
+            if (status) query.set("status", status);
+            const result = await requestJson(`${api}?${query}`);
+            renderFlights(result.items || []);
+            showMessage(`Showing ${(result.items || []).length} of ${result.total} flights.`);
+        } catch (error) {
+            list.innerHTML = `<tr><td colspan="${columnCount}" class="muted">Unable to load flights.</td></tr>`;
+            showMessage(error.message, true);
+        }
+    }
+
+    if (canModify) {
+        document.querySelector("#flight-form").addEventListener("submit", async event => {
+            event.preventDefault();
+            try {
+                await requestJson(api, { method: "POST", body: JSON.stringify(formValues(event.currentTarget)) });
+                event.currentTarget.reset();
+                showMessage("Flight scheduled.");
+                await loadFlights();
+            } catch (error) {
+                showMessage(error.message, true);
+            }
+        });
+
+        list.addEventListener("click", async event => {
+            const button = event.target.closest("[data-cancel-id]");
+            if (!button || !window.confirm("Cancel this flight?")) return;
+            try {
+                await requestJson(`${api}${encodeURIComponent(button.dataset.cancelId)}/cancel`, { method: "PUT" });
+                showMessage("Flight cancelled.");
+                await loadFlights();
+            } catch (error) {
+                showMessage(error.message, true);
+            }
+        });
+    }
+
+    document.querySelector("#status-filter").addEventListener("change", loadFlights);
+    document.querySelector("#refresh").addEventListener("click", loadFlights);
+    loadFlights();
+</script>
+</body>
+</html>
