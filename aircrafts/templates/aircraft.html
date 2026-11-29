@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Aircraft | Airport Management</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="page-shell">
+    <header class="topbar">
+        <a class="brand" href="/">Aircraft Management</a>
+        <div class="topbar-actions">
+            <a class="back-link" href="/">Main menu</a>
+            <form action="/auth/logout" method="post">
+                <button class="logout-button" type="submit">Logout</button>
+            </form>
+        </div>
+    </header>
+<main class="workspace">
+    <section class="intro">
+        <h1>Aircraft management<span>.</span></h1>
+    </section>
+    <div id="message" class="message" role="status">Showing {{ total }} aircraft.</div>
+    {% if can_modify %}
+    <section class="panel">
+        <h2>Add an aircraft</h2>
+        <form id="aircraft-form" class="form-grid">
+            <label>Registration
+                <input name="registration_number" maxlength="10" pattern="[A-Za-z0-9-]{2,10}" required>
+            </label>
+            <label>Manufacturer
+                <input name="manufacturer" maxlength="50" required>
+            </label>
+            <label>Model
+                <input name="model" maxlength="50" required>
+            </label>
+            <label>Passenger capacity
+                <input name="passenger_capacity" type="number" min="1" required>
+            </label>
+            <label>Airline ID <span class="muted">(required for admins)</span>
+                <input name="airline_id" type="number" min="1">
+            </label>
+            <button type="submit">Add aircraft</button>
+        </form>
+    </section>
+    {% endif %}
+    <section class="panel">
+        <div class="toolbar">
+            <h2>Aircraft fleet</h2>
+            <label>Filter by status
+                <select id="status-filter">
+                    <option value="">All statuses</option>
+                    <option value="active" {% if selected_status == "active" %}selected{% endif %}>Active</option>
+                    <option value="maintenance" {% if selected_status == "maintenance" %}selected{% endif %}>Maintenance</option>
+                    <option value="retired" {% if selected_status == "retired" %}selected{% endif %}>Retired</option>
+                </select>
+            </label>
+            <button id="refresh" class="secondary" type="button">Refresh</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Registration</th><th>Aircraft</th><th>Capacity</th><th>Airline</th><th>Status</th>{% if can_modify %}<th>Actions</th>{% endif %}</tr></thead>
+                <tbody id="aircraft-list">
+                    {% for aircraft in aircrafts %}
+                    <tr>
+                        <td>{{ aircraft.registration_number }}</td>
+                        <td>{{ aircraft.manufacturer }} {{ aircraft.model }}</td>
+                        <td>{{ aircraft.passenger_capacity }}</td>
+                        <td>{{ aircraft.airline_id }}</td>
+                        <td>{{ aircraft.status }}</td>
+                        {% if can_modify %}
+                        <td>
+                            <div class="actions">
+                                {% if aircraft.status != "retired" %}
+                                <details>
+                                    <summary>Edit</summary>
+                                    <form class="edit-form" data-edit-id="{{ aircraft.id }}">
+                                        <input name="registration_number" aria-label="Registration" value="{{ aircraft.registration_number }}" maxlength="10" required>
+                                        <input name="manufacturer" aria-label="Manufacturer" value="{{ aircraft.manufacturer }}" maxlength="50" required>
+                                        <input name="model" aria-label="Model" value="{{ aircraft.model }}" maxlength="50" required>
+                                        <input name="passenger_capacity" aria-label="Passenger capacity" type="number" min="1" value="{{ aircraft.passenger_capacity }}" required>
+                                        <button type="submit">Save changes</button>
+                                    </form>
+                                </details>
+                                <button class="danger" data-retire-id="{{ aircraft.id }}" type="button">Retire</button>
+                                {% endif %}
+                            </div>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="{{ 6 if can_modify else 5 }}" class="muted">No aircraft found.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+</div>
+<script>
+    const api = "/aircrafts/";
+    const canModify = {{ can_modify|tojson }};
+    const message = document.querySelector("#message");
+    const list = document.querySelector("#aircraft-list");
+
+    function showMessage(text, isError = false) {
+        message.textContent = text;
+        message.classList.toggle("error", isError);
+    }
+
+    function escapeHtml(value) {
+        return String(value ?? "").replace(/[&<>"']/g, char => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[char]);
+    }
+
+    function csrfToken() {
+        const cookie = document.cookie.split("; ").find(item => item.startsWith("csrf_access_token="));
+        return cookie ? decodeURIComponent(cookie.split("=").slice(1).join("=")) : "";
+    }
+
+    async function requestJson(url, options = {}) {
+        const headers = new Headers(options.headers || {});
+        if (options.body) {
+            headers.set("Content-Type", "application/json");
+            headers.set("X-CSRF-TOKEN", csrfToken());
+        }
+        const response = await fetch(url, { ...options, headers, credentials: "same-origin" });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            const detail = body.error?.message || body.error || `Request failed (${response.status})`;
+            if (response.status === 401) {
+                window.location.assign("/auth/login");
+                throw new Error("Please sign in again.");
+            }
+            throw new Error(detail);
+        }
+        return body;
+    }
+
+    function formValues(form) {
+        const data = Object.fromEntries(new FormData(form));
+        for (const field of ["airline_id", "passenger_capacity"]) {
+            if (data[field] === "") delete data[field];
+            else if (data[field] !== undefined) data[field] = Number(data[field]);
+        }
+        return data;
+    }
+
+    function renderAircraft(aircraft) {
+        const columnCount = canModify ? 6 : 5;
+        if (!aircraft.length) {
+            list.innerHTML = `<tr><td colspan="${columnCount}" class="muted">No aircraft found.</td></tr>`;
+            return;
+        }
+        list.innerHTML = aircraft.map(item => `
+            <tr>
+                <td>${escapeHtml(item.registration_number)}</td>
+                <td>${escapeHtml(item.manufacturer)} ${escapeHtml(item.model)}</td>
+                <td>${escapeHtml(item.passenger_capacity)}</td>
+                <td>${escapeHtml(item.airline_id)}</td>
+                <td>${escapeHtml(item.status)}</td>
+                ${canModify ? `<td><div class="actions">
+                    ${item.status !== "retired" ? `
+                    <details><summary>Edit</summary>
+                        <form class="edit-form" data-edit-id="${escapeHtml(item.id)}">
+                            <input name="registration_number" aria-label="Registration" value="${escapeHtml(item.registration_number)}" maxlength="10" required>
+                            <input name="manufacturer" aria-label="Manufacturer" value="${escapeHtml(item.manufacturer)}" maxlength="50" required>
+                            <input name="model" aria-label="Model" value="${escapeHtml(item.model)}" maxlength="50" required>
+                            <input name="passenger_capacity" aria-label="Passenger capacity" type="number" min="1" value="${escapeHtml(item.passenger_capacity)}" required>
+                            <button type="submit">Save changes</button>
+                        </form>
+                    </details>
+                    <button class="danger" data-retire-id="${escapeHtml(item.id)}" type="button">Retire</button>` : ""}
+                </div></td>` : ""}
+            </tr>`).join("");
+    }
+
+    async function loadAircraft() {
+        try {
+            const query = new URLSearchParams({ per_page: "100" });
+            const status = document.querySelector("#status-filter").value;
+            if (status) query.set("status", status);
+            const result = await requestJson(`${api}?${query}`);
+            renderAircraft(result.items || []);
+            showMessage(`Showing ${result.total} aircraft.`);
+        } catch (error) {
+            list.innerHTML = `<tr><td colspan="${canModify ? 6 : 5}" class="muted">Sign in to load aircraft.</td></tr>`;
+            showMessage(error.message, true);
+        }
+    }
+
+    const aircraftForm = document.querySelector("#aircraft-form");
+    aircraftForm?.addEventListener("submit", async event => {
+        event.preventDefault();
+        try {
+            await requestJson(api, { method: "POST", body: JSON.stringify(formValues(event.currentTarget)) });
+            event.currentTarget.reset();
+            showMessage("Aircraft added.");
+            await loadAircraft();
+        } catch (error) {
+            showMessage(error.message, true);
+        }
+    });
+
+    list.addEventListener("submit", async event => {
+        const form = event.target.closest("[data-edit-id]");
+        if (!form) return;
+        event.preventDefault();
+        try {
+            await requestJson(`${api}${encodeURIComponent(form.dataset.editId)}`, {
+                method: "PUT",
+                body: JSON.stringify(formValues(form))
+            });
+            showMessage("Aircraft updated.");
+            await loadAircraft();
+        } catch (error) {
+            showMessage(error.message, true);
+        }
+    });
+
+    list.addEventListener("click", async event => {
+        const button = event.target.closest("[data-retire-id]");
+        if (!button || !window.confirm("Retire this aircraft?")) return;
+        try {
+            await requestJson(`${api}${encodeURIComponent(button.dataset.retireId)}/retire`, { method: "PUT" });
+            showMessage("Aircraft retired.");
+            await loadAircraft();
+        } catch (error) {
+            showMessage(error.message, true);
+        }
+    });
+
+    document.querySelector("#status-filter").addEventListener("change", loadAircraft);
+    document.querySelector("#refresh").addEventListener("click", loadAircraft);
+    loadAircraft();
+</script>
+</body>
+</html>
