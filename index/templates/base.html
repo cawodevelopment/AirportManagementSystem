@@ -9,9 +9,7 @@
 <body>
     <div class="page-shell">
         <header class="topbar">
-            <a class="brand" href="/">
-                {% if role == "ADMIN" %}Airport Management System{% else %}Airport Booking System{% endif %}
-            </a>
+            <a class="brand" href="/"> {% if role == "ADMIN" %}Airport Management System{% else %}Airport Booking System{% endif %} </a>
             <form action="/auth/logout" method="post">
                 <button class="logout-button" type="submit">Logout</button>
             </form>

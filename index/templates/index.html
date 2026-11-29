@@ -5,6 +5,9 @@
 {% block content %}
 <main class="landing">
     <section class="directories" aria-label="Directories">
+        {% if role in ["PASSENGER", "ADMIN", "CHECK_IN_AGENT"] %}
+        <a class="directory-link" href="/check-ins">Check-ins</a>
+        {% endif %}
         <a class="directory-link" href="/baggage/">Baggage</a>
         {% if role in ["PASSENGER", "ADMIN", "AIRLINE_STAFF", "PILOT"] %}
         <a class="directory-link" href="/flights/">Flights</a>

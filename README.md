@@ -61,6 +61,10 @@ with `GET /baggage/booking/<booking_id>`. Admins, airline staff, pilots, and
 check-in agents can also view baggage; admins and check-in agents can register
 or edit records, while only admins can delete them.
 
+Passengers can view their own check-ins at `/check-ins`, including filtering
+by booking. Admins and check-in agents can view all check-ins and register,
+edit, or cancel them.
+
 The documents API uses `/documents` for its JSON and file endpoints. Uploaded
 files are stored in the `documents_uploads` volume, and PostgreSQL data is
 stored in the `postgres_data` volume.
