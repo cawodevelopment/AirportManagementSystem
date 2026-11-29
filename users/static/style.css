@@ -13,7 +13,7 @@
 }
 
 * { box-sizing: border-box; }
-body { background: radial-gradient(circle at 90% 0%, #e4f0e4 0, transparent 33rem), var(--paper); color: var(--ink); margin: 0; min-width: 320px; }
+body { background: var(--paper); color: var(--ink); margin: 0; min-width: 320px; }
 button, input { font: inherit; }
 button { cursor: pointer; }
 .page-shell { margin: 0 auto; max-width: 1180px; padding: 0 2.5rem 5rem; }

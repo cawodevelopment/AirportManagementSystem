@@ -19,10 +19,6 @@
         </header>
 
         <main class="workspace">
-            <section class="intro">
-                <h1>{% if is_admin %}Users{% else %}Your account{% endif %}<span>.</span></h1>
-            </section>
-
             {% if is_admin %}
             <section class="user-directory" aria-label="User accounts">
                 <div class="table-wrap">

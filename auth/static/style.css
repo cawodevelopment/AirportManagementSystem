@@ -15,7 +15,7 @@
 
 * { box-sizing: border-box; }
 body {
-    background: radial-gradient(circle at 90% 0%, #e4f0e4 0, transparent 33rem), var(--paper);
+    background: var(--paper);
     color: var(--ink);
     margin: 0;
     min-width: 320px;

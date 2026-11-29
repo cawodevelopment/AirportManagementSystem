@@ -14,7 +14,7 @@
 }
 
 * { box-sizing: border-box; }
-body { background-color: var(--paper); background-image: radial-gradient(circle at 90% 0%, #e4f0e4 0, transparent 33rem); background-position: top right; background-repeat: no-repeat; background-size: 100% 33rem; color: var(--ink); margin: 0; min-height: 100vh; min-width: 320px; }
+body { background: var(--paper); color: var(--ink); margin: 0; min-height: 100vh; min-width: 320px; }
 button, input, select { font: inherit; }
 button, select { cursor: pointer; }
 .page-shell { margin: 0 auto; max-width: 1180px; padding: 0 2.5rem 5rem; }

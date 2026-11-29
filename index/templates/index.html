@@ -7,8 +7,8 @@
     <h1>Welcome back</h1>
     {% if role == "PASSENGER" or role in ["ADMIN", "AIRLINE_STAFF", "PILOT"] %}
     <section class="directories" aria-label="Directories">
-        <p class="section-kicker">Directories</p>
         <a class="directory-link" href="/flights/">Flights</a>
+        <a class="directory-link" href="/airlines/">Airlinesß</a>
         {% if role == "ADMIN" %}
         <a class="directory-link" href="/users/">Users</a>
         {% endif %}

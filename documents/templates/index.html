@@ -4,14 +4,7 @@
 
 {% block content %}
 <main class="workspace">
-    <section class="intro">
-        <h1>Personal Documents<span>.</span></h1>
-    </section>
-
     <section class="toolbar" aria-label="Document controls">
-        <div>
-            <h2>Documents <span id="document-count">0</span></h2>
-        </div>
         <div class="toolbar-actions">
             <label class="filter-label" for="category-filter">Filter</label>
             <select id="category-filter" aria-label="Filter by category">
@@ -31,8 +24,6 @@
     <div id="notice" class="notice" role="status" aria-live="polite"></div>
     <section id="document-list" class="document-list" aria-live="polite"></section>
     <section id="empty-state" class="empty-state" hidden>
-        <span class="empty-mark" aria-hidden="true">—</span>
-        <h2>No documents</h2>
         <button class="button button-light" id="empty-upload" type="button">Add a document</button>
     </section>
 
