@@ -117,6 +117,40 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  bookings-api:
+    build:
+      context: ./bookings
+    container_name: bookings-api
+    expose:
+      - "5007"
+    environment:
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  baggage-api:
+    build:
+      context: ./baggage
+    container_name: baggage-api
+    expose:
+      - "5008"
+    environment:
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      DATABASE_URL: ${DATABASE_URL}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
   nginx:
     image: nginx:1.27-alpine
     container_name: airport-nginx
@@ -132,6 +166,8 @@ services:
       - aircrafts-api
       - flights-api
       - airlines-api
+      - bookings-api
+      - baggage-api
     restart: unless-stopped
 
   postgres:

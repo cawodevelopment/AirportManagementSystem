@@ -263,6 +263,10 @@ details summary {
     padding: .8rem .9rem;
 }
 
+.message:empty {
+    display: none;
+}
+
 .message.error {
     background: #fff0ef;
     color: #b84b3d;

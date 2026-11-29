@@ -3,13 +3,13 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Flights | Airport Management</title>
+    <title>Flights</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body data-can-modify="{{ 'true' if can_modify else 'false' }}">
 <div class="page-shell">
     <header class="topbar">
-        <a class="brand" href="/">Flight Management</a>
+        <a class="brand" href="/">Flights</a>
         <div class="topbar-actions">
             <a class="back-link" href="/">Main menu</a>
             <form action="/auth/logout" method="post">
@@ -18,7 +18,6 @@
         </div>
     </header>
 <main class="workspace">
-    <div id="message" class="message" role="status">Loading flights…</div>
     {% if can_modify %}
     <section class="panel">
         <h2>Schedule a flight</h2>
@@ -170,7 +169,7 @@
         }).join("");
     }
 
-    async function loadFlights() {
+    async function loadFlights(successMessage = "") {
         list.innerHTML = `<tr><td colspan="${columnCount}">Loading…</td></tr>`;
         try {
             const query = new URLSearchParams({ per_page: "100" });
@@ -178,7 +177,7 @@
             if (status) query.set("status", status);
             const result = await requestJson(`${api}?${query}`);
             renderFlights(result.items || []);
-            showMessage(`Showing ${(result.items || []).length} of ${result.total} flights.`);
+            showMessage(successMessage);
         } catch (error) {
             list.innerHTML = `<tr><td colspan="${columnCount}" class="muted">Unable to load flights.</td></tr>`;
             showMessage(error.message, true);
@@ -191,8 +190,7 @@
             try {
                 await requestJson(api, { method: "POST", body: JSON.stringify(formValues(event.currentTarget)) });
                 event.currentTarget.reset();
-                showMessage("Flight scheduled.");
-                await loadFlights();
+                await loadFlights("Flight scheduled.");
             } catch (error) {
                 showMessage(error.message, true);
             }
@@ -203,8 +201,7 @@
             if (!button || !window.confirm("Cancel this flight?")) return;
             try {
                 await requestJson(`${api}${encodeURIComponent(button.dataset.cancelId)}/cancel`, { method: "PUT" });
-                showMessage("Flight cancelled.");
-                await loadFlights();
+                await loadFlights("Flight cancelled.");
             } catch (error) {
                 showMessage(error.message, true);
             }

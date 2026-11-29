@@ -51,6 +51,7 @@ table { border-collapse: collapse; text-align: left; width: 100%; }
 th, td { border-bottom: 1px solid var(--line); padding: .7rem .55rem; vertical-align: top; }
 th { color: var(--muted); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
 .message { background: #eef5ed; color: var(--mint-deep); margin: .5rem 0 1rem; min-height: 2.7rem; padding: .8rem .9rem; }
+.message:empty { display: none; }
 .message.error { background: #fff0ef; color: #b84b3d; }
 .muted { color: var(--muted); }
 

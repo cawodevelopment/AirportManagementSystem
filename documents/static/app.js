@@ -1,7 +1,6 @@
 const apiBase = '/documents';
 const list = document.querySelector('#document-list');
 const emptyState = document.querySelector('#empty-state');
-const count = document.querySelector('#document-count');
 const notice = document.querySelector('#notice');
 const filter = document.querySelector('#category-filter');
 const uploadDialog = document.querySelector('#upload-dialog');
@@ -20,7 +19,7 @@ async function loadDocuments() {
 }
 function escapeHtml(value) { const element = document.createElement('span'); element.textContent = value ?? ''; return element.innerHTML; }
 function renderDocuments(documents) {
-    count.textContent = documents.length; list.replaceChildren(); emptyState.hidden = documents.length !== 0;
+    list.replaceChildren(); emptyState.hidden = documents.length !== 0;
     documents.forEach((record) => { const card = document.createElement('article'); card.className = 'document-card'; card.innerHTML = `<div><a class="document-name" href="${apiBase}/${record.id}" target="_blank" rel="noopener">${escapeHtml(record.original_filename)}</a><div class="document-meta">${formatSize(record.file_size)} · ${formatDate(record.created_at)}${record.description ? ` · ${escapeHtml(record.description)}` : ''}</div></div><span class="category-tag">${escapeHtml(record.category)}</span><div class="card-actions"><button class="text-button" data-edit="${record.id}" type="button">Edit</button><button class="text-button" data-delete="${record.id}" type="button">Delete</button></div>`; list.append(card); });
 }
 async function uploadDocument(event) { event.preventDefault(); const response = await fetch(apiBase, { method: 'POST', body: new FormData(event.target), credentials: 'include', headers: { 'X-CSRF-TOKEN': csrfToken() || '' } }); if (!response.ok) throw new Error(await responseError(response)); uploadDialog.close(); event.target.reset(); showNotice('Document uploaded.'); await loadDocuments(); }

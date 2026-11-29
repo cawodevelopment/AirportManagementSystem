@@ -56,6 +56,11 @@ New registrations and users created by an administrator default to the
 `PASSENGER` role. Administrators can assign the `AIRLINE_STAFF`, `PILOT`,
 `CHECK_IN_AGENT`, and `ADMIN` roles.
 
+Passengers can view their own baggage at `/baggage/` and filter it by booking
+with `GET /baggage/booking/<booking_id>`. Admins, airline staff, pilots, and
+check-in agents can also view baggage; admins and check-in agents can register
+or edit records, while only admins can delete them.
+
 The documents API uses `/documents` for its JSON and file endpoints. Uploaded
 files are stored in the `documents_uploads` volume, and PostgreSQL data is
 stored in the `postgres_data` volume.

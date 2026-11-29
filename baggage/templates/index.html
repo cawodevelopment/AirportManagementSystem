@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Baggage</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body data-can-write="{{ 'true' if can_write else 'false' }}"
+      data-can-delete="{{ 'true' if can_delete else 'false' }}">
+<div class="page-shell">
+    <header class="topbar">
+        <a class="brand" href="/">Baggage</a>
+        <div class="topbar-actions">
+            <a class="back-link" href="/">Main menu</a>
+            <form action="/auth/logout" method="post">
+                <button class="logout-button" type="submit">Logout</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="workspace">
+        {% if can_write %}
+        <section class="panel">
+            <h2>Register baggage</h2>
+            <form id="register-form" class="form-grid">
+                <label for="check-in-id">Check-in ID
+                    <input id="check-in-id" name="check_in_id" type="number" min="1" step="1" required>
+                </label>
+                <label for="weight">Weight (kg)
+                    <input id="weight" name="weight_kg" type="number" min="0.01" max="50" step="0.01" required>
+                </label>
+                <label for="baggage-type">Baggage type
+                    <select id="baggage-type" name="baggage_type" required>
+                        <option value="CHECKED">Checked</option>
+                        <option value="CARRY_ON">Carry-on</option>
+                        <option value="OVERSIZED">Oversized</option>
+                        <option value="SPECIAL">Special</option>
+                    </select>
+                </label>
+                <label for="baggage-tag">Baggage tag <span class="muted">(optional)</span>
+                    <input id="baggage-tag" name="baggage_tag" maxlength="20"
+                           pattern="[A-Za-z0-9-]{6,20}" title="6-20 letters, numbers or hyphens">
+                </label>
+                <button type="submit">Register baggage</button>
+            </form>
+        </section>
+        {% endif %}
+
+        <section class="panel">
+            <div class="toolbar">
+                <div>
+                    <h2>Baggage</h2>
+                </div>
+                <button id="refresh" class="secondary" type="button">Refresh</button>
+            </div>
+            <form id="filters" class="filter-grid">
+                <label for="booking-filter">Booking ID
+                    <input id="booking-filter" name="booking_id" type="number" min="1" step="1">
+                </label>
+                <label for="status-filter">Status
+                    <select id="status-filter" name="status">
+                        <option value="">All statuses</option>
+                        <option value="REGISTERED">Registered</option>
+                        <option value="SCREENING">Screening</option>
+                        <option value="CLEARED">Cleared</option>
+                        <option value="FLAGGED">Flagged</option>
+                        <option value="LOADED">Loaded</option>
+                        <option value="CLAIMED">Claimed</option>
+                    </select>
+                </label>
+                <label for="check-in-filter">Check-in ID
+                    <input id="check-in-filter" name="check_in_id" type="number" min="1" step="1">
+                </label>
+                <label for="tag-filter">Baggage tag
+                    <input id="tag-filter" name="tag" maxlength="20">
+                </label>
+                <button class="secondary" type="submit">Apply filters</button>
+            </form>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Baggage tag</th>
+                            <th scope="col">Check-in ID</th>
+                            <th scope="col">Weight</th>
+                            <th scope="col">Type</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Registered</th>
+                            {% if can_write %}<th scope="col">Actions</th>{% endif %}
+                        </tr>
+                    </thead>
+                    <tbody id="baggage-list">
+                        <tr><td colspan="{{ 7 if can_write else 6 }}" class="muted">Loading baggage...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    {% if can_write %}
+    <dialog id="edit-dialog" class="dialog">
+        <form id="edit-form">
+            <div class="dialog-heading">
+                <div>
+                    <p class="section-kicker">Baggage details</p>
+                    <h2>Edit baggage</h2>
+                </div>
+                <button id="close-edit" class="icon-button" type="button" aria-label="Close dialog">×</button>
+            </div>
+            <input id="edit-id" type="hidden">
+            <label for="edit-check-in-id">Check-in ID
+                <input id="edit-check-in-id" name="check_in_id" type="number" min="1" step="1" required>
+            </label>
+            <label for="edit-weight">Weight (kg)
+                <input id="edit-weight" name="weight_kg" type="number" min="0.01" max="50" step="0.01" required>
+            </label>
+            <label for="edit-baggage-type">Baggage type
+                <select id="edit-baggage-type" name="baggage_type" required>
+                    <option value="CHECKED">Checked</option>
+                    <option value="CARRY_ON">Carry-on</option>
+                    <option value="OVERSIZED">Oversized</option>
+                    <option value="SPECIAL">Special</option>
+                </select>
+            </label>
+            <label for="edit-baggage-tag">Baggage tag
+                <input id="edit-baggage-tag" name="baggage_tag" maxlength="20"
+                       pattern="[A-Za-z0-9-]{6,20}" title="6-20 letters, numbers or hyphens" required>
+            </label>
+            <div class="dialog-actions">
+                <button id="cancel-edit" class="secondary" type="button">Cancel</button>
+                <button type="submit">Save changes</button>
+            </div>
+        </form>
+    </dialog>
+    {% endif %}
+</div>
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

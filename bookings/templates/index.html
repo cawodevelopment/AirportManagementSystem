@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Bookings</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="page-shell">
+    <header class="topbar">
+        <a class="brand" href="/">Bookings</a>
+        <div class="topbar-actions">
+            <a class="back-link" href="/">Main menu</a>
+            <form action="/auth/logout" method="post">
+                <button class="logout-button" type="submit">Logout</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="workspace">
+        <section class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Book a flight</h2>
+                </div>
+            </div>
+            <form id="booking-form">
+                <label class="price-field" for="total-price">Total price
+                    <input id="total-price" name="total_price" type="number" min="0" step="0.01" required>
+                </label>
+                <p id="flight-note" class="flight-note muted" role="status">Loading available flights...</p>
+                <div id="passenger-list" class="passenger-list"></div>
+                <div class="form-actions">
+                    <button id="add-passenger" class="secondary" type="button">Add passenger</button>
+                    <button id="submit-booking" type="submit" disabled>Place booking</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="panel">
+            <div class="toolbar">
+                <div>
+                    <h2>Your bookings <span id="booking-count" class="count">0</span></h2>
+                    <p class="muted">Only your bookings are shown here.</p>
+                </div>
+                <button id="refresh" class="secondary" type="button">Refresh</button>
+            </div>
+            <div id="booking-list" class="booking-list" aria-live="polite">
+                <p class="muted">Loading bookings...</p>
+            </div>
+        </section>
+    </main>
+</div>
+
+<template id="passenger-template">
+    <article class="passenger-card">
+        <div class="passenger-heading">
+            <h3 data-passenger-title>Passenger</h3>
+            <button class="text-button remove-passenger" type="button">Remove passenger</button>
+        </div>
+        <div class="passenger-fields">
+            <label>First name
+                <input name="first_name" autocomplete="given-name" maxlength="255" required>
+            </label>
+            <label>Last name
+                <input name="last_name" autocomplete="family-name" maxlength="255" required>
+            </label>
+            <label>Email <span>Optional</span>
+                <input name="email" type="email" autocomplete="email" maxlength="255">
+            </label>
+            <label class="flight-field">Flights
+                <select data-flight-select multiple required disabled></select>
+                <span class="field-help">Select one or more flights for this passenger.</span>
+            </label>
+        </div>
+    </article>
+</template>
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

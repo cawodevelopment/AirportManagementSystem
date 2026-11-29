@@ -21,7 +21,7 @@
     <section class="intro">
         <h1>Aircraft management<span>.</span></h1>
     </section>
-    <div id="message" class="message" role="status">Showing {{ total }} aircraft.</div>
+    <div id="message" class="message" role="status"></div>
     {% if can_modify %}
     <section class="panel">
         <h2>Add an aircraft</h2>
@@ -177,14 +177,14 @@
             </tr>`).join("");
     }
 
-    async function loadAircraft() {
+    async function loadAircraft(successMessage = "") {
         try {
             const query = new URLSearchParams({ per_page: "100" });
             const status = document.querySelector("#status-filter").value;
             if (status) query.set("status", status);
             const result = await requestJson(`${api}?${query}`);
             renderAircraft(result.items || []);
-            showMessage(`Showing ${result.total} aircraft.`);
+            showMessage(successMessage);
         } catch (error) {
             list.innerHTML = `<tr><td colspan="${canModify ? 6 : 5}" class="muted">Sign in to load aircraft.</td></tr>`;
             showMessage(error.message, true);
@@ -197,8 +197,7 @@
         try {
             await requestJson(api, { method: "POST", body: JSON.stringify(formValues(event.currentTarget)) });
             event.currentTarget.reset();
-            showMessage("Aircraft added.");
-            await loadAircraft();
+            await loadAircraft("Aircraft added.");
         } catch (error) {
             showMessage(error.message, true);
         }
@@ -213,8 +212,7 @@
                 method: "PUT",
                 body: JSON.stringify(formValues(form))
             });
-            showMessage("Aircraft updated.");
-            await loadAircraft();
+            await loadAircraft("Aircraft updated.");
         } catch (error) {
             showMessage(error.message, true);
         }
@@ -225,8 +223,7 @@
         if (!button || !window.confirm("Retire this aircraft?")) return;
         try {
             await requestJson(`${api}${encodeURIComponent(button.dataset.retireId)}/retire`, { method: "PUT" });
-            showMessage("Aircraft retired.");
-            await loadAircraft();
+            await loadAircraft("Aircraft retired.");
         } catch (error) {
             showMessage(error.message, true);
         }

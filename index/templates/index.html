@@ -4,22 +4,23 @@
 
 {% block content %}
 <main class="landing">
-    <h1>Welcome back</h1>
-    {% if role == "PASSENGER" or role in ["ADMIN", "AIRLINE_STAFF", "PILOT"] %}
     <section class="directories" aria-label="Directories">
+        <a class="directory-link" href="/baggage/">Baggage</a>
+        {% if role in ["PASSENGER", "ADMIN", "AIRLINE_STAFF", "PILOT"] %}
         <a class="directory-link" href="/flights/">Flights</a>
-        <a class="directory-link" href="/airlines/">Airlinesß</a>
+        <a class="directory-link" href="/airlines/">Airlines</a>
+        {% endif %}
         {% if role == "ADMIN" %}
         <a class="directory-link" href="/users/">Users</a>
         {% endif %}
         {% if role == "PASSENGER" %}
-        <a class="directory-link" href="/users/">My account</a>
         <a class="directory-link" href="/documents/">Documents</a>
+        <a class="directory-link" href="/bookings/">Bookings</a>
+        <a class="directory-link" href="/users/">My account</a>
         {% endif %}
         {% if role in ["ADMIN", "AIRLINE_STAFF", "PILOT"] %}
         <a class="directory-link" href="/aircrafts/">Aircraft</a>
         {% endif %}
     </section>
-    {% endif %}
 </main>
 {% endblock %}

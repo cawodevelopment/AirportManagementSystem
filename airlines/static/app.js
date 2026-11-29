@@ -90,10 +90,7 @@ async function loadAirlines(successMessage = "") {
         if (!Array.isArray(records)) throw new Error("The airline list response was invalid.");
         airlines = records;
         renderAirlines(airlines);
-        showMessage(
-            successMessage ||
-            `Showing ${airlines.length} active airline${airlines.length === 1 ? "" : "s"}.`
-        );
+        showMessage(successMessage);
     } catch (error) {
         showMessage(error.message, true);
         list.replaceChildren();
@@ -107,7 +104,7 @@ function formValues(form) {
     return values;
 }
 
-document.querySelector("#refresh").addEventListener("click", loadAirlines);
+document.querySelector("#refresh").addEventListener("click", () => loadAirlines());
 
 if (canModify) {
     document.querySelector("#airline-form").addEventListener("submit", async (event) => {

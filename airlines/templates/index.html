@@ -3,13 +3,13 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Airlines | Airport Management</title>
+    <title>Airlines</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body data-can-modify="{{ 'true' if can_modify else 'false' }}">
 <div class="page-shell">
     <header class="topbar">
-        <a class="brand" href="/">Airline Management</a>
+        <a class="brand" href="/">Airlines</a>
         <div class="topbar-actions">
             <a class="back-link" href="/">Main menu</a>
             <form action="/auth/logout" method="post">
