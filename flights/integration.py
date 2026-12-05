@@ -32,10 +32,25 @@ def airline_exists(airline_id):
 
 def get_airline(airline_id):
     row = db.session.execute(
-        text("SELECT id, name, iata_code FROM airlines WHERE id = :id"),
+        text(
+            "SELECT id, name, iata_code, icao_code, country, website, created_at "
+            "FROM airlines WHERE id = :id"
+        ),
         {"id": airline_id},
     ).first()
-    return {"id": row[0], "name": row[1], "iata_code": row[2]} if row else None
+    return (
+        {
+            "id": row[0],
+            "name": row[1],
+            "iata_code": row[2],
+            "icao_code": row[3],
+            "country": row[4],
+            "website": row[5],
+            "created_at": row[6].isoformat() if row[6] else None,
+        }
+        if row
+        else None
+    )
 
 
 def seats_taken(flight_ids):

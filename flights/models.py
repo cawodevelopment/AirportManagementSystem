@@ -4,8 +4,17 @@ airlines_table = db.Table(
     "airlines",
     db.metadata,
     db.Column("id", db.Integer, primary_key=True),
-    db.Column("name", db.String(255), nullable=False),
-    db.Column("iata_code", db.String(2), nullable=False),
+    db.Column("name", db.String(255), nullable=False, unique=True),
+    db.Column("iata_code", db.String(2), nullable=False, unique=True),
+    db.Column("icao_code", db.String(3), unique=True),
+    db.Column("country", db.String(100)),
+    db.Column("website", db.String(255)),
+    db.Column(
+        "created_at",
+        db.DateTime(timezone=True),
+        nullable=False,
+        server_default=db.func.now(),
+    ),
     extend_existing=True,
 )
 users_table = db.Table(

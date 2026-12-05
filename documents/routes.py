@@ -7,106 +7,81 @@ import services
 
 app = Blueprint("documents", __name__)
 
-def require_user_role():
-        if get_jwt().get("role") != "PASSENGER":
-                return redirect("/")
-        return None
-
-def current_user_id() -> int:
-        return int(get_jwt_identity())
-
-def validation_error_response(error: ValidationError):
-        return jsonify(error="Validation failed", details=error.messages), 422
-
 @app.get("/")
 @jwt_filter
 def list_documents():
+    if get_jwt().get("role") != "PASSENGER":
+        return redirect("/")
+
     if request.accept_mimetypes["text/html"] > request.accept_mimetypes["application/json"]:
-        role_redirect = require_user_role()
-        if role_redirect:
-            return role_redirect
         return render_template("index.html")
-    role_redirect = require_user_role()
-    if role_redirect:
-            return role_redirect
+
     try:
-            args = DocumentListQuerySchema().load(request.args)
+        args = DocumentListQuerySchema().load(request.args)
     except ValidationError as error:
-            return validation_error_response(error)
-    documents = services.list_documents(current_user_id(), category=args.get("category"))
+        return jsonify(error="Validation failed", details=error.messages), 422
+
+    documents = services.list_documents(int(get_jwt_identity()), category=args.get("category"))
+
     return jsonify(DocumentSchema(many=True).dump(documents))
 
 @app.post("/")
 @jwt_filter
 def upload_document():
-    role_redirect = require_user_role()
-    if role_redirect:
-            return role_redirect
+    if get_jwt().get("role") != "PASSENGER":
+        return redirect("/")
     try:
-            form = DocumentUploadFormSchema().load(request.form)
-            files = DocumentUploadFileSchema().load({"file": request.files.get("file")})
+        form = DocumentUploadFormSchema().load(request.form)
+        files = DocumentUploadFileSchema().load({"file": request.files.get("file")})
     except ValidationError as error:
-            return validation_error_response(error)
-
+        return jsonify(error="Validation failed", details=error.messages), 422
     try:
-            document = services.create_document(
-                    user_id=current_user_id(),
-                    file=files["file"],
-                    category=form["category"],
-                    description=form.get("description"),
-            )
+        document = services.create_document(user_id=int(get_jwt_identity()), file=files["file"], category=form["category"], description=form.get("description"))
     except services.StorageError as error:
-            return jsonify(error=str(error)), 400
+        return jsonify(error=str(error)), 400
     return jsonify(DocumentSchema().dump(document)), 201
 
 @app.get("/<int:document_id>")
 @jwt_filter
-def get_document(document_id: int):
-    role_redirect = require_user_role()
-    if role_redirect:
-            return role_redirect
-    document, error = get_owned_document(document_id)
-    if error:
-            return error
+def get_document(document_id):
+    if get_jwt().get("role") != "PASSENGER":
+        return redirect("/")
+    document = services.get_owned_document(document_id, int(get_jwt_identity()))
+    if document is None:
+        return jsonify(error="Document not found"), 404
     path = services.get_path(document.storage_key)
     if not path.is_file():
-            return jsonify(error="Document content not found"), 404
-    return send_file(
-            path,
-            mimetype=document.content_type,
-            download_name=document.original_filename,
-            as_attachment=False,
-    )
+        return jsonify(error="Document content not found"), 404
+    return send_file(path, mimetype=document.content_type, download_name=document.original_filename, as_attachment=False)
 
 @app.put("/<int:document_id>")
 @jwt_filter
-def update_document(document_id: int):
-    role_redirect = require_user_role()
-    if role_redirect:
-            return role_redirect
-    document, error = get_owned_document(document_id)
-    if error:
-            return error
+def update_document(document_id):
+    if get_jwt().get("role") != "PASSENGER":
+        return redirect("/")
+    
+    document = services.get_owned_document(document_id, int(get_jwt_identity()))
+
+    if document is None:
+        return jsonify(error="Document not found"), 404
     try:
-            changes = DocumentUpdateSchema().load(request.get_json(silent=True) or {})
+        changes = DocumentUpdateSchema().load(request.get_json(silent=True) or {})
     except ValidationError as error:
-            return validation_error_response(error)
-    return jsonify(DocumentSchema().dump(services.update_document(document, changes)))
+        return jsonify(error="Validation failed", details=error.messages), 422
+
+    document = services.update_document(document, changes)
+    return jsonify(DocumentSchema().dump(document))
 
 @app.delete("/<int:document_id>")
 @jwt_filter
-def delete_document(document_id: int):
-    role_redirect = require_user_role()
-    if role_redirect:
-            return role_redirect
-    document, error = get_owned_document(document_id)
-    if error:
-            return error
-    services.delete_document(document)
-    return "", 204
+def delete_document(document_id):
+    if get_jwt().get("role") != "PASSENGER":
+        return redirect("/")
 
-def get_owned_document(document_id: int):
-    document = services.get_owned_document(document_id, current_user_id())
+    document = services.get_owned_document(document_id, int(get_jwt_identity()))
+
     if document is None:
-            return None, (jsonify(error="Document not found"), 404)
-    return document, None
+        return jsonify(error="Document not found"), 404
+    services.delete_document(document)
+
+    return "", 204

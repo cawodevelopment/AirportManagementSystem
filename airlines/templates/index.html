@@ -33,6 +33,17 @@
                            pattern="[A-Za-z]{2}" title="Enter a 2-letter IATA code"
                            autocomplete="off" required>
                 </label>
+                <label for="airline-icao">ICAO code
+                    <input id="airline-icao" name="icao_code" maxlength="3"
+                           pattern="[A-Za-z0-9]{3}" title="Enter a 3-character ICAO code"
+                           autocomplete="off" required>
+                </label>
+                <label for="airline-country">Country
+                    <input id="airline-country" name="country" maxlength="100" required>
+                </label>
+                <label for="airline-website">Website
+                    <input id="airline-website" name="website" type="url" maxlength="255">
+                </label>
                 <button type="submit">Add airline</button>
             </form>
         </section>
@@ -42,7 +53,7 @@
             <div class="toolbar">
                 <div>
                     <h2>Airlines <span id="airline-count" class="count">0</span></h2>
-                    <p class="muted">Active airlines</p>
+                    <p class="muted">Airline directory</p>
                 </div>
                 <button id="refresh" class="secondary" type="button">Refresh</button>
             </div>
@@ -52,11 +63,15 @@
                         <tr>
                             <th scope="col">Airline</th>
                             <th scope="col">IATA code</th>
+                            <th scope="col">ICAO code</th>
+                            <th scope="col">Country</th>
+                            <th scope="col">Website</th>
+                            <th scope="col">Created</th>
                             {% if can_modify %}<th scope="col">Actions</th>{% endif %}
                         </tr>
                     </thead>
                     <tbody id="airline-list">
-                        <tr><td colspan="{{ 3 if can_modify else 2 }}" class="muted">Loading airlines...</td></tr>
+                        <tr><td colspan="{{ 7 if can_modify else 6 }}" class="muted">Loading airlines...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -81,6 +96,17 @@
                 <input id="edit-iata" name="iata_code" maxlength="2"
                        pattern="[A-Za-z]{2}" title="Enter a 2-letter IATA code"
                        autocomplete="off" required>
+            </label>
+            <label for="edit-icao">ICAO code
+                <input id="edit-icao" name="icao_code" maxlength="3"
+                       pattern="[A-Za-z0-9]{3}" title="Enter a 3-character ICAO code"
+                       autocomplete="off" required>
+            </label>
+            <label for="edit-country">Country
+                <input id="edit-country" name="country" maxlength="100" required>
+            </label>
+            <label for="edit-website">Website
+                <input id="edit-website" name="website" type="url" maxlength="255">
             </label>
             <div class="dialog-actions">
                 <button id="cancel-edit" class="secondary" type="button">Cancel</button>

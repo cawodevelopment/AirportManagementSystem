@@ -73,9 +73,9 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_prefix=1, x_proto=1)
 app.config.update(
     JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY"),
     JWT_TOKEN_LOCATION=["cookies"],
-    JWT_COOKIE_SECURE=os.getenv("JWT_COOKIE_SECURE", "false"),
-    JWT_COOKIE_SAMESITE=os.getenv("JWT_COOKIE_SAMESITE", "Lax"),
-    JWT_COOKIE_CSRF_PROTECT=os.getenv("JWT_COOKIE_CSRF_PROTECT", "true"),
+    JWT_COOKIE_SECURE=False,
+    JWT_COOKIE_SAMESITE="Lax",
+    JWT_COOKIE_CSRF_PROTECT=True,
     SWAGGER={
         "title": "Airport Management Users API",
         "uiversion": 3,

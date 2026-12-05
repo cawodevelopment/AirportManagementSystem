@@ -47,9 +47,9 @@ function renderAirlines(records) {
     if (!records.length) {
         const row = document.createElement("tr");
         const cell = document.createElement("td");
-        cell.colSpan = canModify ? 3 : 2;
+        cell.colSpan = canModify ? 7 : 6;
         cell.className = "muted";
-        cell.textContent = "No active airlines found.";
+        cell.textContent = "No airlines found.";
         row.append(cell);
         list.append(row);
         return;
@@ -58,10 +58,20 @@ function renderAirlines(records) {
     records.forEach((airline) => {
         const row = document.createElement("tr");
         const name = document.createElement("td");
-        const code = document.createElement("td");
+        const iataCode = document.createElement("td");
+        const icaoCode = document.createElement("td");
+        const country = document.createElement("td");
+        const website = document.createElement("td");
+        const createdAt = document.createElement("td");
         name.textContent = airline.name;
-        code.textContent = airline.iata_code;
-        row.append(name, code);
+        iataCode.textContent = airline.iata_code;
+        icaoCode.textContent = airline.icao_code || "";
+        country.textContent = airline.country || "";
+        website.textContent = airline.website || "";
+        createdAt.textContent = airline.created_at
+            ? new Date(airline.created_at).toLocaleString()
+            : "";
+        row.append(name, iataCode, icaoCode, country, website, createdAt);
 
         if (canModify) {
             const actions = document.createElement("td");
@@ -84,11 +94,13 @@ function renderAirlines(records) {
 }
 
 async function loadAirlines(successMessage = "") {
-    list.innerHTML = `<tr><td colspan="${canModify ? 3 : 2}" class="muted">Loading airlines...</td></tr>`;
+    list.innerHTML = `<tr><td colspan="${canModify ? 7 : 6}" class="muted">Loading airlines...</td></tr>`;
     try {
-        const records = await requestJson(`${api}/`);
-        if (!Array.isArray(records)) throw new Error("The airline list response was invalid.");
-        airlines = records;
+        const result = await requestJson(`${api}/`);
+        if (!Array.isArray(result.airlines)) {
+            throw new Error("The airline list response was invalid.");
+        }
+        airlines = result.airlines;
         renderAirlines(airlines);
         showMessage(successMessage);
     } catch (error) {
@@ -101,6 +113,9 @@ function formValues(form) {
     const values = Object.fromEntries(new FormData(form));
     values.name = values.name.trim();
     values.iata_code = values.iata_code.trim().toUpperCase();
+    values.icao_code = values.icao_code.trim().toUpperCase();
+    values.country = values.country.trim();
+    values.website = values.website.trim() || null;
     return values;
 }
 
@@ -131,9 +146,12 @@ if (canModify) {
                 document.querySelector("#edit-id").value = airline.id;
                 document.querySelector("#edit-name").value = airline.name;
                 document.querySelector("#edit-iata").value = airline.iata_code;
+                document.querySelector("#edit-icao").value = airline.icao_code || "";
+                document.querySelector("#edit-country").value = airline.country || "";
+                document.querySelector("#edit-website").value = airline.website || "";
                 editDialog.showModal();
-            } else if (removeButton && window.confirm("Remove this airline? It will no longer appear in active lists.")) {
-                await requestJson(`${api}/${encodeURIComponent(removeButton.dataset.removeId)}/remove`, {
+            } else if (removeButton && window.confirm("Remove this airline?")) {
+                await requestJson(`${api}/${encodeURIComponent(removeButton.dataset.removeId)}`, {
                     method: "DELETE",
                 });
                 await loadAirlines("Airline removed.");
