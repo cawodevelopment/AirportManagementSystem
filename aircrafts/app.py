@@ -1,320 +1,240 @@
 import os
 import re
-
-from flask import Flask, g, jsonify, render_template, request
-from flask_jwt_extended import JWTManager, get_jwt_identity
-from sqlalchemy import select
+from flask import Flask, jsonify, render_template, request, url_for
+from flask_jwt_extended import JWTManager, get_jwt, get_jwt_identity
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from werkzeug.middleware.proxy_fix import ProxyFix
-
-from common import (
-    ADMIN,
-    AIRLINE_STAFF,
-    PILOT,
-    ApiError,
-    airline_for_write,
-    arg_int,
-    as_int,
-    as_str,
-    bad_field,
-    dashboard_required,
-    get_json_body,
-    get_pagination,
-    page_response,
-    register_error_handlers,
-    register_jwt_handlers,
-    require_airline_access,
-    require_fields,
-    roles_required,
-    utcnow,
-)
 from extensions import db
-from integration import (
-    airline_exists,
-    get_user_role,
-    max_seats_taken_on_future_flights,
+from models import Aircraft
+from jwt_filter import jwt_filter
+
+app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_prefix=1, x_proto=1)
+app.url_map.strict_slashes = False
+app.config.update(
+    SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL"),
+    SQLALCHEMY_TRACK_MODIFICATIONS=False,
+    JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY"),
+    JWT_TOKEN_LOCATION=["cookies"],
+    JWT_COOKIE_SECURE=False,
+    JWT_COOKIE_SAMESITE="Lax",
+    JWT_COOKIE_CSRF_PROTECT=True
 )
-from models import AIRCRAFT_STATUSES, Aircraft, flights_table
 
-REGISTRATION_RE = re.compile(r"^[A-Z0-9-]{2,10}$")
-WRITABLE_STATUSES = ("active", "maintenance")
+db.init_app(app)
+JWTManager(app)
 
+with app.app_context():
+    db.metadata.create_all(bind=db.engine, tables=[Aircraft.__table__])
 
-def _required_env(name):
-    value = os.getenv(name)
-    if not value:
-        raise RuntimeError(f"{name} must be set before starting the service")
-    return value
+@app.get("/")
+@jwt_filter
+def get_aircrafts():
+    response_type = request.accept_mimetypes.best_match(["application/json", "text/html"])
 
+    role = str(get_jwt().get("role", "")).upper()
+    if role not in ("ADMIN", "AIRLINE_STAFF", "PILOT"):
+        return jsonify(error="Your role cannot view aircraft"), 403
 
-def create_app():
-    app = Flask(__name__)
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_prefix=1, x_proto=1)
-    app.url_map.strict_slashes = False
-    app.config.update(
-        SQLALCHEMY_DATABASE_URI=_required_env("DATABASE_URL"),
-        SQLALCHEMY_TRACK_MODIFICATIONS=False,
-        JWT_SECRET_KEY=_required_env("JWT_SECRET_KEY"),
-        JWT_TOKEN_LOCATION=["cookies"],
-        JWT_COOKIE_SECURE=os.getenv("JWT_COOKIE_SECURE", "false").lower() == "true",
-        JWT_COOKIE_SAMESITE=os.getenv("JWT_COOKIE_SAMESITE", "Lax"),
-        JWT_COOKIE_CSRF_PROTECT=os.getenv("JWT_COOKIE_CSRF_PROTECT", "true").lower()
-        == "true",
+    aircrafts = Aircraft.query.order_by(Aircraft.id).all()
+    if response_type == "application/json":
+        return jsonify([aircraft.to_dict() for aircraft in aircrafts]), 200
+
+    return render_template("aircraft.html", aircrafts=aircrafts, can_modify=role in ("ADMIN", "AIRLINE_STAFF"), aircraft_url=url_for("get_aircrafts"),)
+
+@app.get("/<int:aircraft_id>")
+@jwt_filter
+def get_aircraft(aircraft_id):
+    role = str(get_jwt().get("role", "")).upper()
+    if role not in ("ADMIN", "AIRLINE_STAFF", "PILOT"):
+        return jsonify(error="Your role cannot view aircraft"), 403
+
+    aircraft = db.session.get(Aircraft, aircraft_id)
+    if aircraft is None:
+        return jsonify(error="Aircraft not found"), 404
+
+    return jsonify(aircraft.to_dict()), 200
+
+@app.post("/")
+@jwt_filter
+def create_aircraft():
+    role = str(get_jwt().get("role", "")).upper()
+    if role not in ("ADMIN", "AIRLINE_STAFF"):
+        return jsonify(error="Your role cannot add aircraft"), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Request body must be a JSON object"), 400
+
+    required_fields = ("registration_number", "manufacturer", "model", "passenger_capacity")
+    missing_fields = [field for field in required_fields if field not in data]
+    if missing_fields:
+        message = "Missing required fields: " + ", ".join(missing_fields)
+        return jsonify(error=message), 400
+
+    registration_number = data["registration_number"]
+    if not isinstance(registration_number, str):
+        return jsonify(error="registration_number must be a string"), 400
+    registration_number = registration_number.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9-]{2,10}", registration_number):
+        return jsonify(error="Registration must be 2-10 letters, numbers, or hyphens"), 400
+
+    for field in ("manufacturer", "model"):
+        if not isinstance(data[field], str) or not data[field].strip():
+            return jsonify(error=f"{field} must be a non-empty string"), 400
+        if len(data[field].strip()) > 50:
+            return jsonify(error=f"{field} must be at most 50 characters"), 400
+
+    passenger_capacity = data["passenger_capacity"]
+    if type(passenger_capacity) is not int or passenger_capacity < 1:
+        return jsonify(error="passenger_capacity must be a positive whole number"), 400
+
+    if role == "ADMIN":
+        airline_id = data.get("airline_id")
+        if type(airline_id) is not int or airline_id < 1:
+            return jsonify(error="airline_id must be a positive whole number"), 400
+    else:
+        try:
+            user_id = int(get_jwt_identity())
+        except (TypeError, ValueError):
+            return jsonify(error="Invalid user identity"), 401
+
+        airline_id = db.session.execute(text("SELECT airline_id FROM airline_staff WHERE user_id = :user_id"), {"user_id": user_id}).scalar()
+
+        if airline_id is None:
+            return jsonify(error="Your account is not linked to an airline"), 403
+        if "airline_id" in data and data["airline_id"] != airline_id:
+            return jsonify(error="You can only add aircraft for your own airline"), 403
+
+    airline_exists = db.session.execute(text("SELECT 1 FROM airlines WHERE id = :airline_id"), {"airline_id": airline_id}).first()
+    if airline_exists is None:
+        return jsonify(error="Airline not found"), 404
+
+    aircraft = Aircraft(
+        airline_id=airline_id,
+        registration_number=registration_number,
+        manufacturer=data["manufacturer"].strip(),
+        model=data["model"].strip(),
+        passenger_capacity=passenger_capacity,
+        status="active"
     )
-    db.init_app(app)
-    jwt = JWTManager(app)
-    register_error_handlers(app)
-    register_jwt_handlers(jwt)
 
-    with app.app_context():
-        db.metadata.create_all(bind=db.engine, tables=[Aircraft.__table__])
+    db.session.add(aircraft)
 
-    def get_aircraft_or_404(aircraft_id, lock=False):
-        query = Aircraft.query.filter_by(id=aircraft_id)
-        if lock:
-            query = query.with_for_update()
-        aircraft = query.first()
-        if aircraft is None:
-            raise ApiError(
-                404, "AIRCRAFT_NOT_FOUND", f"Aircraft {aircraft_id} not found"
-            )
-        return aircraft
-
-    def read_fields(data, creating):
-        if creating:
-            require_fields(
-                data,
-                [
-                    "registration_number",
-                    "manufacturer",
-                    "model",
-                    "passenger_capacity",
-                ],
-            )
-        fields = {}
-        if "airline_id" in data:
-            fields["airline_id"] = as_int(data, "airline_id")
-        if "registration_number" in data:
-            registration = as_str(data, "registration_number", 10).upper()
-            if not REGISTRATION_RE.fullmatch(registration):
-                raise bad_field(
-                    "registration_number",
-                    "registration_number may only contain letters, digits and hyphens",
-                )
-            fields["registration_number"] = registration
-        if "manufacturer" in data:
-            fields["manufacturer"] = as_str(data, "manufacturer", 50)
-        if "model" in data:
-            fields["model"] = as_str(data, "model", 50)
-        if "passenger_capacity" in data:
-            capacity = as_int(data, "passenger_capacity")
-            if capacity <= 0:
-                raise ApiError(
-                    422,
-                    "INVALID_CAPACITY",
-                    "passenger_capacity must be greater than 0",
-                    {"field": "passenger_capacity"},
-                )
-            fields["passenger_capacity"] = capacity
-        if "status" in data:
-            status = data["status"]
-            if status == "retired":
-                raise ApiError(
-                    422,
-                    "USE_RETIRE_ENDPOINT",
-                    "Use PUT /aircrafts/<id>/retire to retire an aircraft",
-                )
-            if not isinstance(status, str) or status not in WRITABLE_STATUSES:
-                raise ApiError(
-                    422,
-                    "INVALID_STATUS",
-                    "status must be one of: " + ", ".join(WRITABLE_STATUSES),
-                    {"field": "status"},
-                )
-            fields["status"] = status
-        return fields
-
-    def paginated_aircrafts():
-        page, per_page = get_pagination()
-        query = Aircraft.query
-        airline_id = arg_int("airline_id")
-        if airline_id is not None:
-            query = query.filter(Aircraft.airline_id == airline_id)
-        status = request.args.get("status")
-        if status:
-            if status not in AIRCRAFT_STATUSES:
-                raise bad_field(
-                    "status", "status must be one of: " + ", ".join(AIRCRAFT_STATUSES)
-                )
-            query = query.filter(Aircraft.status == status)
-        result = query.order_by(Aircraft.id).paginate(
-            page=page, per_page=per_page, error_out=False
-        )
-        return page, per_page, result
-
-    def aircraft_dashboard():
-        _, _, result = paginated_aircrafts()
-        role = get_user_role(int(get_jwt_identity()))
-        can_modify = role in (ADMIN, AIRLINE_STAFF)
-        return render_template(
-            "aircraft.html",
-            aircrafts=result.items,
-            selected_status=request.args.get("status", ""),
-            total=result.total,
-            can_modify=can_modify,
-        )
-
-    def list_aircrafts():
-        page, per_page, result = paginated_aircrafts()
-        body = page_response(
-            [aircraft.to_dict() for aircraft in result.items],
-            page,
-            per_page,
-            result.total,
-        )
-        return jsonify(body), 200
-
-    protected_dashboard = dashboard_required(
-        ADMIN, AIRLINE_STAFF, PILOT
-    )(aircraft_dashboard)
-    protected_aircraft_list = roles_required(
-        ADMIN, AIRLINE_STAFF, PILOT
-    )(list_aircrafts)
-
-    @app.get("/")
-    def aircraft_root():
-        response_type = request.accept_mimetypes.best_match(
-            ["application/json", "text/html"]
-        )
-        if response_type == "application/json":
-            return protected_aircraft_list()
-        return protected_dashboard()
-
-    @app.get("/<int:aircraft_id>")
-    @roles_required(ADMIN, AIRLINE_STAFF, PILOT)
-    def get_aircraft(aircraft_id):
-        return jsonify(get_aircraft_or_404(aircraft_id).to_dict()), 200
-
-    @app.post("/")
-    @roles_required(ADMIN, AIRLINE_STAFF)
-    def create_aircraft():
-        user = g.current_user
-        fields = read_fields(get_json_body(), creating=True)
-        airline_id = airline_for_write(user, fields.get("airline_id"))
-        if not airline_exists(airline_id):
-            raise ApiError(404, "AIRLINE_NOT_FOUND", f"Airline {airline_id} not found")
-        if Aircraft.query.filter_by(
-            registration_number=fields["registration_number"]
-        ).first():
-            raise ApiError(
-                409,
-                "REGISTRATION_TAKEN",
-                f"Registration {fields['registration_number']} already exists",
-            )
-        values = {key: value for key, value in fields.items() if key != "airline_id"}
-        values.setdefault("status", "active")
-        aircraft = Aircraft(airline_id=airline_id, **values)
-        db.session.add(aircraft)
-        try:
-            db.session.commit()
-        except IntegrityError:
-            db.session.rollback()
-            raise ApiError(
-                409,
-                "REGISTRATION_TAKEN",
-                f"Registration {fields['registration_number']} already exists",
-            )
-        return jsonify(aircraft.to_dict()), 201
-
-    @app.put("/<int:aircraft_id>")
-    @roles_required(ADMIN, AIRLINE_STAFF)
-    def update_aircraft(aircraft_id):
-        user = g.current_user
-        aircraft = get_aircraft_or_404(aircraft_id, lock=True)
-        require_airline_access(user, aircraft.airline_id)
-        if aircraft.status == "retired":
-            raise ApiError(409, "AIRCRAFT_RETIRED", "A retired aircraft can't be edited")
-        fields = read_fields(get_json_body(), creating=False)
-        if "airline_id" in fields and fields["airline_id"] != aircraft.airline_id:
-            raise ApiError(
-                422,
-                "AIRLINE_CHANGE_NOT_ALLOWED",
-                "An aircraft can't be moved to a different airline",
-            )
-        fields.pop("airline_id", None)
-        if not fields:
-            raise ApiError(400, "NO_FIELDS", "Send at least one field to update")
-
-        registration = fields.get("registration_number")
-        if registration and registration != aircraft.registration_number:
-            conflict = Aircraft.query.filter(
-                Aircraft.registration_number == registration,
-                Aircraft.id != aircraft.id,
-            ).first()
-            if conflict:
-                raise ApiError(
-                    409,
-                    "REGISTRATION_TAKEN",
-                    f"Registration {registration} already exists",
-                )
-
-        new_capacity = fields.get("passenger_capacity")
-        if new_capacity is not None and new_capacity < aircraft.passenger_capacity:
-            passengers_taken = max_seats_taken_on_future_flights(
-                aircraft.id, utcnow()
-            )
-            if new_capacity < passengers_taken:
-                raise ApiError(
-                    409,
-                    "CAPACITY_TOO_LOW",
-                    f"A future flight already has {passengers_taken} passengers booked",
-                    {
-                        "passengers_booked": passengers_taken,
-                        "requested_capacity": new_capacity,
-                    },
-                )
-
-        for key, value in fields.items():
-            setattr(aircraft, key, value)
-        try:
-            db.session.commit()
-        except IntegrityError:
-            db.session.rollback()
-            raise ApiError(409, "REGISTRATION_TAKEN", "That registration already exists")
-        return jsonify(aircraft.to_dict()), 200
-
-    @app.put("/<int:aircraft_id>/retire")
-    @roles_required(ADMIN, AIRLINE_STAFF)
-    def retire_aircraft(aircraft_id):
-        aircraft = get_aircraft_or_404(aircraft_id, lock=True)
-        require_airline_access(g.current_user, aircraft.airline_id)
-        if aircraft.status == "retired":
-            raise ApiError(409, "ALREADY_RETIRED", "This aircraft is already retired")
-        upcoming = db.session.execute(
-            select(flights_table.c.id)
-            .where(
-                flights_table.c.aircraft_id == aircraft.id,
-                flights_table.c.status.in_(
-                    ("scheduled", "delayed", "boarding", "departed")
-                ),
-                flights_table.c.arrival_time > utcnow(),
-            )
-            .limit(1)
-        ).first()
-        if upcoming:
-            raise ApiError(
-                409,
-                "HAS_UPCOMING_FLIGHTS",
-                "This aircraft still has upcoming flights. Cancel or reassign them first.",
-            )
-        aircraft.status = "retired"
+    try:
         db.session.commit()
-        return jsonify(aircraft.to_dict()), 200
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(error="That registration number is already in use"), 409
 
-    return app
+    return jsonify(aircraft.to_dict()), 201
 
+@app.put("/<int:aircraft_id>")
+@jwt_filter
+def update_aircraft(aircraft_id):
+    role = str(get_jwt().get("role", "")).upper()
+    if role not in ("ADMIN", "AIRLINE_STAFF"):
+        return jsonify(error="Your role cannot edit aircraft"), 403
 
-app = create_app()
+    aircraft = db.session.get(Aircraft, aircraft_id)
+    if aircraft is None:
+        return jsonify(error="Aircraft not found"), 404
+
+    if aircraft.status == "retired":
+        return jsonify(error="A retired aircraft cannot be edited"), 409
+
+    if role == "AIRLINE_STAFF":
+        try:
+            user_id = int(get_jwt_identity())
+        except (TypeError, ValueError):
+            return jsonify(error="Invalid user identity"), 401
+
+        airline_id = db.session.execute(
+            text("SELECT airline_id FROM airline_staff WHERE user_id = :user_id"),
+            {"user_id": user_id},
+        ).scalar()
+        if airline_id != aircraft.airline_id:
+            return jsonify(error="You can only edit aircraft for your own airline"), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Request body must be a JSON object"), 400
+
+    allowed_fields = {"registration_number", "manufacturer", "model", "passenger_capacity", "status"}
+    if not data or set(data) - allowed_fields:
+        return jsonify(error="Send valid aircraft fields to update"), 400
+
+    if "registration_number" in data:
+        registration_number = data["registration_number"]
+        if not isinstance(registration_number, str):
+            return jsonify(error="registration_number must be a string"), 400
+        registration_number = registration_number.strip().upper()
+        if not re.fullmatch(r"[A-Z0-9-]{2,10}", registration_number):
+            return jsonify(
+                error="Registration must be 2-10 letters, numbers, or hyphens"
+            ), 400
+        aircraft.registration_number = registration_number
+
+    for field in ("manufacturer", "model"):
+        if field in data:
+            value = data[field]
+            if not isinstance(value, str) or not value.strip():
+                return jsonify(error=f"{field} must be a non-empty string"), 400
+            if len(value.strip()) > 50:
+                return jsonify(error=f"{field} must be at most 50 characters"), 400
+            setattr(aircraft, field, value.strip())
+
+    if "passenger_capacity" in data:
+        capacity = data["passenger_capacity"]
+        if type(capacity) is not int or capacity < 1:
+            return jsonify(error="passenger_capacity must be a positive whole number"), 400
+        aircraft.passenger_capacity = capacity
+
+    if "status" in data:
+        status = data["status"]
+        if status not in ("active", "maintenance"):
+            return jsonify(error="status must be active or maintenance"), 400
+        aircraft.status = status
+
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(error="That registration number is already in use"), 409
+
+    return jsonify(aircraft.to_dict()), 200
+
+@app.delete("/<int:aircraft_id>")
+@jwt_filter
+def delete_aircraft(aircraft_id):
+    role = str(get_jwt().get("role", "")).upper()
+    if role not in ("ADMIN", "AIRLINE_STAFF"):
+        return jsonify(error="Your role cannot delete aircraft"), 403
+
+    aircraft = db.session.get(Aircraft, aircraft_id)
+    if aircraft is None:
+        return jsonify(error="Aircraft not found"), 404
+
+    if role == "AIRLINE_STAFF":
+        try:
+            user_id = int(get_jwt_identity())
+        except (TypeError, ValueError):
+            return jsonify(error="Invalid user identity"), 401
+
+        airline_id = db.session.execute(text("SELECT airline_id FROM airline_staff WHERE user_id = :user_id"), {"user_id": user_id},).scalar()
+
+        if airline_id != aircraft.airline_id:
+            return jsonify(error="You can only delete aircraft for your own airline"), 403
+
+    db.session.delete(aircraft)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(error="Aircraft cannot be deleted while it has flights"), 409
+
+    return "", 204
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5004")))

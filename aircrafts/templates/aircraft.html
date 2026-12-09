@@ -6,7 +6,9 @@
     <title>Aircraft | Airport Management</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body
+    data-aircraft-url="{{ aircraft_url }}"
+    data-can-modify="{{ can_modify|lower }}">
 <div class="page-shell">
     <header class="topbar">
         <a class="brand" href="/">Aircraft Management</a>
@@ -48,14 +50,6 @@
     <section class="panel">
         <div class="toolbar">
             <h2>Aircraft fleet</h2>
-            <label>Filter by status
-                <select id="status-filter">
-                    <option value="">All statuses</option>
-                    <option value="active" {% if selected_status == "active" %}selected{% endif %}>Active</option>
-                    <option value="maintenance" {% if selected_status == "maintenance" %}selected{% endif %}>Maintenance</option>
-                    <option value="retired" {% if selected_status == "retired" %}selected{% endif %}>Retired</option>
-                </select>
-            </label>
             <button id="refresh" class="secondary" type="button">Refresh</button>
         </div>
         <div class="table-wrap">
@@ -83,8 +77,8 @@
                                         <button type="submit">Save changes</button>
                                     </form>
                                 </details>
-                                <button class="danger" data-retire-id="{{ aircraft.id }}" type="button">Retire</button>
                                 {% endif %}
+                                <button class="danger" data-delete-id="{{ aircraft.id }}" type="button">Delete</button>
                             </div>
                         </td>
                         {% endif %}
@@ -99,8 +93,8 @@
 </main>
 </div>
 <script>
-    const api = "/aircrafts/";
-    const canModify = {{ can_modify|tojson }};
+    const api = document.body.dataset.aircraftUrl;
+    const canModify = document.body.dataset.canModify === "true";
     const message = document.querySelector("#message");
     const list = document.querySelector("#aircraft-list");
 
@@ -124,9 +118,15 @@
         const headers = new Headers(options.headers || {});
         if (options.body) {
             headers.set("Content-Type", "application/json");
+        }
+        if (options.method && !["GET", "HEAD", "OPTIONS"].includes(options.method.toUpperCase())) {
             headers.set("X-CSRF-TOKEN", csrfToken());
         }
         const response = await fetch(url, { ...options, headers, credentials: "same-origin" });
+        if (response.redirected && new URL(response.url).pathname.endsWith("/auth/login")) {
+            window.location.assign(response.url);
+            throw new Error("Please sign in again.");
+        }
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
             const detail = body.error?.message || body.error || `Request failed (${response.status})`;
@@ -172,18 +172,16 @@
                             <button type="submit">Save changes</button>
                         </form>
                     </details>
-                    <button class="danger" data-retire-id="${escapeHtml(item.id)}" type="button">Retire</button>` : ""}
+                    ` : ""}
+                    <button class="danger" data-delete-id="${escapeHtml(item.id)}" type="button">Delete</button>
                 </div></td>` : ""}
             </tr>`).join("");
     }
 
     async function loadAircraft(successMessage = "") {
         try {
-            const query = new URLSearchParams({ per_page: "100" });
-            const status = document.querySelector("#status-filter").value;
-            if (status) query.set("status", status);
-            const result = await requestJson(`${api}?${query}`);
-            renderAircraft(result.items || []);
+            const result = await requestJson(api);
+            renderAircraft(result);
             showMessage(successMessage);
         } catch (error) {
             list.innerHTML = `<tr><td colspan="${canModify ? 6 : 5}" class="muted">Sign in to load aircraft.</td></tr>`;
@@ -219,17 +217,16 @@
     });
 
     list.addEventListener("click", async event => {
-        const button = event.target.closest("[data-retire-id]");
-        if (!button || !window.confirm("Retire this aircraft?")) return;
+        const button = event.target.closest("[data-delete-id]");
+        if (!button || !window.confirm("Delete this aircraft?")) return;
         try {
-            await requestJson(`${api}${encodeURIComponent(button.dataset.retireId)}/retire`, { method: "PUT" });
-            await loadAircraft("Aircraft retired.");
+            await requestJson(`${api}${encodeURIComponent(button.dataset.deleteId)}`, { method: "DELETE" });
+            await loadAircraft("Aircraft deleted.");
         } catch (error) {
             showMessage(error.message, true);
         }
     });
 
-    document.querySelector("#status-filter").addEventListener("change", loadAircraft);
     document.querySelector("#refresh").addEventListener("click", loadAircraft);
     loadAircraft();
 </script>
