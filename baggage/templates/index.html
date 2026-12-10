@@ -6,8 +6,7 @@
     <title>Baggage</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body data-can-write="{{ 'true' if can_write else 'false' }}"
-      data-can-delete="{{ 'true' if can_delete else 'false' }}">
+<body>
 <div class="page-shell">
     <header class="topbar">
         <a class="brand" href="/">Baggage</a>
@@ -20,7 +19,7 @@
     </header>
 
     <main class="workspace">
-        {% if can_write %}
+        {% if role in ("ADMIN", "CHECK_IN_AGENT") %}
         <section class="panel">
             <h2>Register baggage</h2>
             <form id="register-form" class="form-grid">
@@ -54,6 +53,7 @@
                 </div>
                 <button id="refresh" class="secondary" type="button">Refresh</button>
             </div>
+            <div id="message" class="message" role="status" aria-live="polite"></div>
             <form id="filters" class="filter-grid">
                 <label for="booking-filter">Booking ID
                     <input id="booking-filter" name="booking_id" type="number" min="1" step="1">
@@ -77,6 +77,16 @@
                 </label>
                 <button class="secondary" type="submit">Apply filters</button>
             </form>
+            {% if role in ("ADMIN", "CHECK_IN_AGENT") %}
+            <template id="edit-action-template">
+                <button class="secondary" type="button">Edit</button>
+            </template>
+            {% endif %}
+            {% if role in ("ADMIN", "CHECK_IN_AGENT") %}
+            <template id="delete-action-template">
+                <button class="danger" type="button">Delete</button>
+            </template>
+            {% endif %}
             <div class="table-wrap">
                 <table>
                     <thead>
@@ -87,18 +97,18 @@
                             <th scope="col">Type</th>
                             <th scope="col">Status</th>
                             <th scope="col">Registered</th>
-                            {% if can_write %}<th scope="col">Actions</th>{% endif %}
+                            {% if role in ("ADMIN", "CHECK_IN_AGENT") %}<th id="actions-column" scope="col">Actions</th>{% endif %}
                         </tr>
                     </thead>
                     <tbody id="baggage-list">
-                        <tr><td colspan="{{ 7 if can_write else 6 }}" class="muted">Loading baggage...</td></tr>
+                        <tr><td colspan="{{ 7 if role in ('ADMIN', 'CHECK_IN_AGENT') else 6 }}" class="muted">Loading baggage...</td></tr>
                     </tbody>
                 </table>
             </div>
         </section>
     </main>
 
-    {% if can_write %}
+    {% if role in ("ADMIN", "CHECK_IN_AGENT") %}
     <dialog id="edit-dialog" class="dialog">
         <form id="edit-form">
             <div class="dialog-heading">

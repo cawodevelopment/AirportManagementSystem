@@ -75,10 +75,10 @@ function updateFlightOptions() {
 
 async function loadFlights() {
     try {
-        const result = await requestJson(flightsUrl);
-        if (!Array.isArray(result.items)) throw new Error("The flight list response was invalid.");
+        const flights = await requestJson(flightsUrl);
+        if (!Array.isArray(flights)) throw new Error("The flight list response was invalid.");
         const now = Date.now();
-        availableFlights = result.items.filter((flight) => {
+        availableFlights = flights.filter((flight) => {
             const departure = new Date(flight.departure_time);
             return (
                 ["scheduled", "delayed"].includes(flight.status) &&

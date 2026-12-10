@@ -3,10 +3,9 @@ import os
 import secrets
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from flasgger import Swagger
 from flask import Flask, jsonify, render_template, request
 from flask_jwt_extended import JWTManager, get_jwt, get_jwt_identity
-from sqlalchemy import ForeignKey, Numeric, String, create_engine, func, select, text
+from sqlalchemy import ForeignKey, Numeric, String, create_engine, event, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -45,7 +44,7 @@ class Booking(Base):
                 assignment.flight_id
                 for slot in self.passenger_slots
                 for assignment in slot.flights
-            }),
+            })
         }
 
 class BookingPassenger(Base):
@@ -88,20 +87,16 @@ app.config.update(
     JWT_COOKIE_SECURE=False,
     JWT_COOKIE_SAMESITE="Lax",
     JWT_COOKIE_CSRF_PROTECT=True,
-    SWAGGER={
-        "title": "Airport Management Bookings API",
-        "uiversion": 3,
-        "securityDefinitions": {
-            "cookieAuth": {
-                "type": "apiKey",
-                "in": "cookie",
-                "name": "access_token_cookie",
-            }
-        }
-    }
 )
 
 engine = create_engine(os.environ["DATABASE_URL"])
+if engine.dialect.name == "sqlite":
+    @event.listens_for(engine, "connect")
+    def enable_sqlite_foreign_keys(connection, _):
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 Booking.__table__.create(engine, checkfirst=True)
 BookingPassenger.__table__.create(engine, checkfirst=True)
 PassengerFlight.__table__.create(engine, checkfirst=True)
@@ -109,7 +104,6 @@ CheckIn.__table__.create(engine, checkfirst=True)
 session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
 JWTManager(app)
-Swagger(app)
 
 @app.get("/")
 @jwt_filter
@@ -173,7 +167,7 @@ def create_booking():
             passengers=passenger_count,
             total_price=total_price,
             status="CONFIRMED",
-            passenger_slots=passenger_slots,
+            passenger_slots=passenger_slots
         )
 
         try:

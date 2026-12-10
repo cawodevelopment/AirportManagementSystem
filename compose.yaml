@@ -7,13 +7,9 @@ services:
       - "5000"
     environment:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      DATABASE_URL: ${DATABASE_URL}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    depends_on:
-      postgres:
-        condition: service_healthy
+      DATABASE_URL: "sqlite:////data/airport.db?timeout=30"
+    volumes:
+      - ./data:/data
     restart: unless-stopped
 
   documents-api:
@@ -24,16 +20,11 @@ services:
       - "5001"
     environment:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      DATABASE_URL: ${DATABASE_URL}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      DATABASE_URL: "sqlite:////data/airport.db?timeout=30"
       UPLOAD_FOLDER: /app/uploads
     volumes:
+      - ./data:/data
       - documents_uploads:/app/uploads
-    depends_on:
-      postgres:
-        condition: service_healthy
     restart: unless-stopped
 
   index-api:
@@ -54,16 +45,11 @@ services:
       - "5003"
     environment:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      DATABASE_URL: ${DATABASE_URL}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      DATABASE_URL: "sqlite:////data/airport.db?timeout=30"
       UPLOAD_FOLDER: /app/uploads
     volumes:
+      - ./data:/data
       - documents_uploads:/app/uploads
-    depends_on:
-      postgres:
-        condition: service_healthy
     restart: unless-stopped
 
   aircrafts-api:
@@ -74,13 +60,9 @@ services:
       - "5004"
     environment:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      DATABASE_URL: ${DATABASE_URL}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    depends_on:
-      postgres:
-        condition: service_healthy
+      DATABASE_URL: "sqlite:////data/airport.db?timeout=30"
+    volumes:
+      - ./data:/data
     restart: unless-stopped
 
   flights-api:
@@ -91,13 +73,9 @@ services:
       - "5005"
     environment:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      DATABASE_URL: ${DATABASE_URL}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    depends_on:
-      postgres:
-        condition: service_healthy
+      DATABASE_URL: "sqlite:////data/airport.db?timeout=30"
+    volumes:
+      - ./data:/data
     restart: unless-stopped
 
   airlines-api:
@@ -108,13 +86,9 @@ services:
       - "5006"
     environment:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      DATABASE_URL: ${DATABASE_URL}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    depends_on:
-      postgres:
-        condition: service_healthy
+      DATABASE_URL: "sqlite:////data/airport.db?timeout=30"
+    volumes:
+      - ./data:/data
     restart: unless-stopped
 
   bookings-api:
@@ -125,13 +99,9 @@ services:
       - "5007"
     environment:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      DATABASE_URL: ${DATABASE_URL}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    depends_on:
-      postgres:
-        condition: service_healthy
+      DATABASE_URL: "sqlite:////data/airport.db?timeout=30"
+    volumes:
+      - ./data:/data
     restart: unless-stopped
 
   baggage-api:
@@ -142,13 +112,9 @@ services:
       - "5008"
     environment:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      DATABASE_URL: ${DATABASE_URL}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    depends_on:
-      postgres:
-        condition: service_healthy
+      DATABASE_URL: "sqlite:////data/airport.db?timeout=30"
+    volumes:
+      - ./data:/data
     restart: unless-stopped
 
   check-ins-api:
@@ -159,13 +125,9 @@ services:
       - "5009"
     environment:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      DATABASE_URL: ${DATABASE_URL}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    depends_on:
-      postgres:
-        condition: service_healthy
+      DATABASE_URL: "sqlite:////data/airport.db?timeout=30"
+    volumes:
+      - ./data:/data
     restart: unless-stopped
 
   nginx:
@@ -176,16 +138,26 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
-      - auth-api
-      - documents-api
-      - index-api
-      - users-api
-      - aircrafts-api
-      - flights-api
-      - airlines-api
-      - bookings-api
-      - baggage-api
-      - check-ins-api
+      auth-api:
+        condition: service_started
+      documents-api:
+        condition: service_started
+      index-api:
+        condition: service_started
+      users-api:
+        condition: service_started
+      aircrafts-api:
+        condition: service_started
+      flights-api:
+        condition: service_started
+      airlines-api:
+        condition: service_started
+      bookings-api:
+        condition: service_started
+      baggage-api:
+        condition: service_started
+      check-ins-api:
+        condition: service_started
     restart: unless-stopped
 
   postgres:

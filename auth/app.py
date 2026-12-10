@@ -1,10 +1,9 @@
 import os
 import bcrypt
 from datetime import datetime
-from flasgger import Swagger
 from flask import Flask, jsonify, redirect, render_template, request, url_for
 from flask_jwt_extended import JWTManager, create_access_token, set_access_cookies
-from sqlalchemy import String, create_engine, func, select
+from sqlalchemy import String, create_engine, event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -24,6 +23,13 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.current_timestamp(), nullable=False)
 
 engine = create_engine(os.getenv("DATABASE_URL"))
+if engine.dialect.name == "sqlite":
+    @event.listens_for(engine, "connect")
+    def enable_sqlite_foreign_keys(connection, _):
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 Base.metadata.create_all(engine)
 session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
@@ -58,22 +64,9 @@ app.config.update(
     JWT_COOKIE_SECURE=os.getenv("JWT_COOKIE_SECURE", "false").lower() == "true",
     JWT_COOKIE_SAMESITE=os.getenv("JWT_COOKIE_SAMESITE", "Lax"),
     JWT_COOKIE_CSRF_PROTECT=os.getenv("JWT_COOKIE_CSRF_PROTECT", "true").lower() == "true",
-    SWAGGER={
-        "title": "Airport Management Authentication API",
-        "uiversion": 3,
-        "specs_route": "/apidocs/",
-        "securityDefinitions": {
-            "cookieAuth": {
-                "type": "apiKey",
-                "in": "cookie",
-                "name": "access_token_cookie"
-            }
-        }
-    }
 )
 
 JWTManager(app)
-Swagger(app)
 
 @app.get("/")
 def auth_root():

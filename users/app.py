@@ -2,10 +2,9 @@ import os
 from datetime import datetime
 from pathlib import Path
 import bcrypt
-from flasgger import Swagger
 from flask import Flask, jsonify, render_template, request
 from flask_jwt_extended import JWTManager, get_jwt, get_jwt_identity, unset_jwt_cookies
-from sqlalchemy import String, create_engine, func, text
+from sqlalchemy import String, create_engine, event, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from jwt_filter import jwt_filter
@@ -64,6 +63,13 @@ class Document(Base):
         }
 
 engine = create_engine(os.getenv("DATABASE_URL"))
+if engine.dialect.name == "sqlite":
+    @event.listens_for(engine, "connect")
+    def enable_sqlite_foreign_keys(connection, _):
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 AirlineAssignment.__table__.create(engine, checkfirst=True)
 session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
@@ -76,22 +82,9 @@ app.config.update(
     JWT_COOKIE_SECURE=False,
     JWT_COOKIE_SAMESITE="Lax",
     JWT_COOKIE_CSRF_PROTECT=True,
-    SWAGGER={
-        "title": "Airport Management Users API",
-        "uiversion": 3,
-        "specs_route": "/apidocs/",
-        "securityDefinitions": {
-            "cookieAuth": {
-                "type": "apiKey",
-                "in": "cookie",
-                "name": "access_token_cookie"
-            }
-        }
-    }
 )
 
 JWTManager(app)
-Swagger(app)
 
 @app.get("/")
 @jwt_filter
@@ -187,6 +180,25 @@ def update_current_account():
             return jsonify(error="A user with that email already exists"), 409
 
         return jsonify(user=user.to_dict()), 200
+
+@app.get("/api/users")
+@jwt_filter
+def list_users():
+    if get_jwt().get("role") != "ADMIN":
+        return jsonify(error="Admin access required"), 403
+
+    try:
+        admin_id = int(get_jwt_identity())
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid user identity"), 401
+
+    with session_factory() as session:
+        users = session.scalars(
+            select(User)
+            .where(User.id != admin_id, User.role != "ADMIN")
+            .order_by(User.id)
+        ).all()
+        return jsonify(users=[user.to_dict() for user in users]), 200
 
 @app.delete("/me")
 @jwt_filter

@@ -1,6 +1,7 @@
 const api = "/baggage";
-const canWrite = document.body.dataset.canWrite === "true";
-const canDelete = document.body.dataset.canDelete === "true";
+const editActionTemplate = document.querySelector("#edit-action-template");
+const deleteActionTemplate = document.querySelector("#delete-action-template");
+const hasActionsColumn = document.querySelector("#actions-column") !== null;
 const list = document.querySelector("#baggage-list");
 const message = document.querySelector("#message");
 const editDialog = document.querySelector("#edit-dialog");
@@ -63,7 +64,7 @@ function renderBaggage(records) {
     if (!records.length) {
         const row = document.createElement("tr");
         const cell = addCell(row, "No baggage records found.", "muted");
-        cell.colSpan = canWrite ? 7 : 6;
+        cell.colSpan = hasActionsColumn ? 7 : 6;
         list.append(row);
         return;
     }
@@ -77,18 +78,14 @@ function renderBaggage(records) {
         addCell(row, item.status, `status status-${item.status.toLowerCase()}`);
         addCell(row, formatDate(item.registered_at));
 
-        if (canWrite) {
+        if (editActionTemplate) {
             const actions = document.createElement("td");
-            const edit = document.createElement("button");
-            edit.className = "secondary";
+            const edit = editActionTemplate.content.firstElementChild.cloneNode(true);
             edit.dataset.editId = item.id;
-            edit.textContent = "Edit";
             actions.append(edit);
-            if (canDelete) {
-                const remove = document.createElement("button");
-                remove.className = "danger";
+            if (deleteActionTemplate) {
+                const remove = deleteActionTemplate.content.firstElementChild.cloneNode(true);
                 remove.dataset.deleteId = item.id;
-                remove.textContent = "Delete";
                 actions.append(remove);
             }
             row.append(actions);
@@ -114,7 +111,7 @@ async function loadBaggage(successMessage = "") {
 
     const row = document.createElement("tr");
     const cell = addCell(row, "Loading baggage...", "muted");
-    cell.colSpan = canWrite ? 7 : 6;
+    cell.colSpan = hasActionsColumn ? 7 : 6;
     list.replaceChildren(row);
     try {
         const records = await requestJson(`${endpoint}${suffix}`);
@@ -125,7 +122,7 @@ async function loadBaggage(successMessage = "") {
     } catch (error) {
         const errorRow = document.createElement("tr");
         const errorCell = addCell(errorRow, "Unable to load baggage.", "muted");
-        errorCell.colSpan = canWrite ? 7 : 6;
+        errorCell.colSpan = hasActionsColumn ? 7 : 6;
         list.replaceChildren(errorRow);
         showMessage(error.message, true);
     }
@@ -149,7 +146,7 @@ document.querySelector("#filters").addEventListener("submit", (event) => {
 document.querySelector("#refresh").addEventListener("click", () => loadBaggage());
 document.querySelector("#status-filter").addEventListener("change", () => loadBaggage());
 
-if (canWrite) {
+if (editActionTemplate) {
     document.querySelector("#register-form").addEventListener("submit", async (event) => {
         event.preventDefault();
         try {
@@ -177,7 +174,7 @@ if (canWrite) {
                 document.querySelector("#edit-baggage-type").value = item.baggage_type;
                 document.querySelector("#edit-baggage-tag").value = item.baggage_tag;
                 editDialog.showModal();
-            } else if (deleteButton && canDelete && window.confirm("Delete this baggage record?")) {
+            } else if (deleteButton && deleteActionTemplate && window.confirm("Delete this baggage record?")) {
                 await requestJson(`${api}/${encodeURIComponent(deleteButton.dataset.deleteId)}`, {
                     method: "DELETE",
                 });

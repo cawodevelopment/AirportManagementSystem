@@ -3,7 +3,7 @@ import re
 from datetime import datetime, timezone
 from flask import Flask, jsonify, render_template, request, url_for
 from flask_jwt_extended import JWTManager, get_jwt, get_jwt_identity
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -22,24 +22,19 @@ app.config.update(
     JWT_COOKIE_SECURE=False,
     JWT_COOKIE_SAMESITE="Lax",
     JWT_COOKIE_CSRF_PROTECT=True,
-    SWAGGER={
-            "title": "Airport Management Flights API",
-            "uiversion": 3,
-            "specs_route": "/apidocs/",
-            "securityDefinitions": {
-                "cookieAuth": {
-                    "type": "apiKey",
-                    "in": "cookie",
-                    "name": "access_token_cookie",
-                }
-            },
-        }
 )
 
 db.init_app(app)
 JWTManager(app)
 
 with app.app_context():
+    if db.engine.dialect.name == "sqlite":
+        @event.listens_for(db.engine, "connect")
+        def enable_sqlite_foreign_keys(connection, _):
+            cursor = connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
     db.metadata.create_all(bind=db.engine, tables=[Flight.__table__])
 
 @app.get("/")

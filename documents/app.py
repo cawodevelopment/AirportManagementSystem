@@ -1,8 +1,8 @@
 import os
 from pathlib import Path
-from flasgger import Swagger
 from flask import Flask
 from flask_jwt_extended import JWTManager
+from sqlalchemy import event
 from extensions import db
 from routes import app as routes_app
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -21,29 +21,23 @@ app.config.update(
     JWT_COOKIE_SECURE=False,
     JWT_COOKIE_SAMESITE="Lax",
     JWT_COOKIE_CSRF_PROTECT=True,
-    SWAGGER={
-        "title": "Airport Management Documents API",
-        "uiversion": 3,
-        "specs_route": "/apidocs/",
-        "securityDefinitions": {
-            "cookieAuth": {
-                "type": "apiKey",
-                "in": "cookie",
-                "name": "access_token_cookie"
-            }
-        }
-    },
     UPLOAD_FOLDER=str(upload_folder),
     ALLOWED_EXTENSIONS={"pdf", "png", "jpg", "jpeg", "txt", "docx"}
 )
 
 db.init_app(app)
 JWTManager(app)
-Swagger(app)
 
 app.register_blueprint(routes_app)
 
 with app.app_context():
+    if db.engine.dialect.name == "sqlite":
+        @event.listens_for(db.engine, "connect")
+        def enable_sqlite_foreign_keys(connection, _):
+            cursor = connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
     db.create_all()
 
 if __name__ == "__main__":

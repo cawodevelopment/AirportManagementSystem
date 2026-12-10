@@ -1,7 +1,6 @@
 import os
 from flask import Flask, render_template
 from flask_jwt_extended import JWTManager, get_jwt
-from flasgger import Swagger
 from jwt_filter import jwt_filter
 
 app = Flask(__name__)
@@ -10,7 +9,6 @@ app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY")
 app.config["JWT_TOKEN_LOCATION"] = ["cookies"]
 
 JWTManager(app)
-Swagger(app)
 
 @app.get("/")
 @jwt_filter

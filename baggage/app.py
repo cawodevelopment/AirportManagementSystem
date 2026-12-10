@@ -1,312 +1,354 @@
 import os
 import re
 import secrets
-import time
-from functools import wraps
+from datetime import datetime
+from decimal import Decimal
 from flask import Flask, jsonify, render_template, request
 from flask_jwt_extended import JWTManager, get_jwt, get_jwt_identity
-from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy import CheckConstraint, DateTime, Index, Integer, Numeric, String, create_engine, event, func, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from werkzeug.middleware.proxy_fix import ProxyFix
 from jwt_filter import jwt_filter
 
+class Base(DeclarativeBase):
+    pass
+
+class Booking(Base):
+    __tablename__ = "bookings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+
+class BookingPassenger(Base):
+    __tablename__ = "booking_passengers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    booking_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+
+class PassengerFlight(Base):
+    __tablename__ = "passenger_flights"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    passenger_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    flight_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+
+class BookingCheckIn(Base):
+    __tablename__ = "booking_check_ins"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    passenger_flight_id: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+
+class Baggage(Base):
+    __tablename__ = "baggage"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    check_in_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    baggage_tag: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    weight_kg: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    baggage_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="REGISTERED", server_default=text("'REGISTERED'"))
+    registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("weight_kg > 0", name="ck_baggage_weight"),
+        Index("idx_baggage_check_in", "check_in_id"),
+    )
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "check_in_id": self.check_in_id,
+            "baggage_tag": self.baggage_tag,
+            "weight_kg": float(self.weight_kg),
+            "baggage_type": self.baggage_type,
+            "status": self.status,
+            "registered_at": self.registered_at.isoformat(),
+        }
+
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_prefix=1, x_proto=1)
-app.config["JWT_SECRET_KEY"] = os.environ["JWT_SECRET_KEY"]
-app.config["JWT_TOKEN_LOCATION"] = ["cookies"]
-app.config["JWT_COOKIE_CSRF_PROTECT"] = True
-app.config["JWT_COOKIE_SECURE"] = False
+app.config.update(
+    JWT_SECRET_KEY=os.environ["JWT_SECRET_KEY"],
+    JWT_TOKEN_LOCATION=["cookies"],
+    JWT_COOKIE_CSRF_PROTECT=True,
+    JWT_COOKIE_SECURE=False,
+)
 JWTManager(app)
 
 engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+if engine.dialect.name == "sqlite":
+    @event.listens_for(engine, "connect")
+    def enable_sqlite_foreign_keys(connection, _):
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
-BAGGAGE_TYPES = {"CHECKED", "CARRY_ON", "OVERSIZED", "SPECIAL"}
-STATUSES = ["REGISTERED", "SCREENING", "CLEARED", "FLAGGED", "LOADED", "CLAIMED"]
-MAX_WEIGHT_KG = 50
-TAG_RE = re.compile(r"^[A-Z0-9-]{6,20}$")
-
-READ_ROLES = ("ADMIN", "AIRLINE_STAFF", "PILOT", "CHECK_IN_AGENT", "PASSENGER")
-WRITE_ROLES = ("ADMIN", "CHECK_IN_AGENT")
-
-STATUS_ROLES = {
-    "REGISTERED": {"ADMIN", "CHECK_IN_AGENT"},
-    "SCREENING": {"ADMIN", "AIRLINE_STAFF"},
-    "CLEARED": {"ADMIN", "AIRLINE_STAFF"},
-    "FLAGGED": {"ADMIN", "AIRLINE_STAFF"},
-    "LOADED": {"ADMIN", "AIRLINE_STAFF", "PILOT"},
-    "CLAIMED": {"ADMIN", "AIRLINE_STAFF"},
-}
-
-COLUMNS = "id, check_in_id, baggage_tag, weight_kg, baggage_type, status, registered_at"
-QUALIFIED_COLUMNS = ", ".join(f"baggage.{column}" for column in COLUMNS.split(", "))
-PASSENGER_SCOPE = """
-    baggage.check_in_id IN (
-        SELECT checkin.id
-        FROM booking_check_ins AS checkin
-        JOIN passenger_flights AS passenger_flight
-            ON passenger_flight.id = checkin.passenger_flight_id
-        JOIN booking_passengers AS booking_passenger
-            ON booking_passenger.id = passenger_flight.passenger_id
-        JOIN bookings AS booking
-            ON booking.id = booking_passenger.booking_id
-        WHERE booking.user_id = :user_id
-    )
-"""
-
-def init_db():
-    for attempt in range(15):
-        try:
-            with engine.begin() as conn:
-                conn.execute(text("""
-                    CREATE TABLE IF NOT EXISTS baggage (
-                        id            SERIAL PRIMARY KEY,
-                        check_in_id   INTEGER      NOT NULL,
-                        baggage_tag   VARCHAR(20)  NOT NULL UNIQUE,
-                        weight_kg     NUMERIC(5,2) NOT NULL CHECK (weight_kg > 0),
-                        baggage_type  VARCHAR(20)  NOT NULL,
-                        status        VARCHAR(20)  NOT NULL DEFAULT 'REGISTERED',
-                        registered_at TIMESTAMPTZ  NOT NULL DEFAULT NOW()
-                    )
-                """))
-                conn.execute(text(
-                    "CREATE INDEX IF NOT EXISTS idx_baggage_check_in ON baggage (check_in_id)"
-                ))
-            return
-        except OperationalError:
-            time.sleep(2)
-    raise RuntimeError("Could not connect to the database")
-
-
-def to_dict(row):
-    d = dict(row._mapping)
-    d["weight_kg"] = float(d["weight_kg"])
-    d["registered_at"] = d["registered_at"].isoformat()
-    return d
-
-def roles_required(*roles):
-    def decorator(fn):
-        @wraps(fn)
-        def wrapper(*args, **kwargs):
-            if get_jwt().get("role") not in roles:
-                return jsonify(error="Your role cannot do this."), 403
-            return fn(*args, **kwargs)
-        return wrapper
-    return decorator
-
-
-def error(message, code=400):
-    return jsonify(error=message), code
-
-
-def _current_user_id():
-    try:
-        user_id = int(get_jwt_identity())
-    except (TypeError, ValueError):
-        return None
-    return user_id if user_id > 0 else None
-
-
-def _list_filters():
-    where, params = [], {}
-    status = request.args.get("status", "").upper()
-    if status:
-        if status not in STATUSES:
-            return None, None, error("Unknown status filter.")
-        where.append("baggage.status = :status")
-        params["status"] = status
-    check_in = request.args.get("check_in_id")
-    if check_in:
-        if not check_in.isdigit():
-            return None, None, error("check_in_id must be a whole number.")
-        where.append("baggage.check_in_id = :check_in_id")
-        params["check_in_id"] = int(check_in)
-    tag = request.args.get("tag", "").upper()
-    if tag:
-        where.append("baggage.baggage_tag LIKE :tag")
-        params["tag"] = f"%{tag}%"
-    return where, params, None
-
-
-def validate(data, require_all):
-    clean = {}
-
-    if require_all or "check_in_id" in data:
-        v = data.get("check_in_id")
-        if isinstance(v, bool) or not isinstance(v, int) or v < 1:
-            return None, "check_in_id must be a positive whole number."
-        clean["check_in_id"] = v
-
-    if require_all or "weight_kg" in data:
-        try:
-            w = round(float(data.get("weight_kg")), 2)
-        except (TypeError, ValueError):
-            return None, "weight_kg must be a number."
-        if not 0 < w <= MAX_WEIGHT_KG:
-            return None, f"weight_kg must be above 0 and at most {MAX_WEIGHT_KG}."
-        clean["weight_kg"] = w
-
-    if require_all or "baggage_type" in data:
-        t = str(data.get("baggage_type", "")).upper()
-        if t not in BAGGAGE_TYPES:
-            return None, f"baggage_type must be one of: {', '.join(sorted(BAGGAGE_TYPES))}."
-        clean["baggage_type"] = t
-
-    if "baggage_tag" in data and data["baggage_tag"]:
-        tag = str(data["baggage_tag"]).upper()
-        if not TAG_RE.match(tag):
-            return None, "baggage_tag must be 6-20 characters: letters, numbers or hyphens."
-        clean["baggage_tag"] = tag
-
-    return clean, None
+Baggage.__table__.create(engine, checkfirst=True)
+for index in Baggage.__table__.indexes:
+    index.create(engine, checkfirst=True)
+session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
 @app.get("/")
 @jwt_filter
-@roles_required(*READ_ROLES)
 def list_baggage():
     role = get_jwt().get("role")
-    user_id = _current_user_id() if role == "PASSENGER" else None
-    if role == "PASSENGER" and user_id is None:
-        return error("Invalid user identity.", 401)
+    if role not in ("ADMIN", "CHECK_IN_AGENT", "PASSENGER"):
+        return jsonify(error="Your role cannot do this."), 403
 
-    response_type = request.accept_mimetypes.best_match(
-        ["application/json", "text/html"]
-    )
+    user_id = None
+    if role == "PASSENGER":
+        try:
+            user_id = int(get_jwt_identity())
+        except (TypeError, ValueError):
+            return jsonify(error="Invalid user identity."), 401
+        if user_id < 1:
+            return jsonify(error="Invalid user identity."), 401
+
+    response_type = request.accept_mimetypes.best_match(["application/json", "text/html"])
     if response_type == "text/html":
-        return render_template(
-            "index.html",
-            can_write=role in WRITE_ROLES,
-            can_delete=role == "ADMIN",
-        )
+        return render_template("index.html", role=role)
 
-    where, params, filter_error = _list_filters()
-    if filter_error:
-        return filter_error
+    filters = []
+    status = request.args.get("status", "").upper()
+    if status:
+        if status not in ("REGISTERED", "SCREENING", "CLEARED", "FLAGGED", "LOADED", "CLAIMED"):
+            return jsonify(error="Unknown status filter."), 400
+        filters.append(Baggage.status == status)
+
+    check_in = request.args.get("check_in_id")
+    if check_in:
+        if not check_in.isdigit():
+            return jsonify(error="check_in_id must be a whole number."), 400
+        filters.append(Baggage.check_in_id == int(check_in))
+
+    tag = request.args.get("tag", "").upper()
+    if tag:
+        filters.append(Baggage.baggage_tag.like(f"%{tag}%"))
+
+    stmt = select(Baggage)
+    if filters:
+        stmt = stmt.where(*filters)
     if user_id is not None:
-        where.append(PASSENGER_SCOPE)
-        params["user_id"] = user_id
+        passenger_check_ins = (
+            select(BookingCheckIn.id)
+            .join(PassengerFlight, PassengerFlight.id == BookingCheckIn.passenger_flight_id)
+            .join(BookingPassenger, BookingPassenger.id == PassengerFlight.passenger_id)
+            .join(Booking, Booking.id == BookingPassenger.booking_id)
+            .where(Booking.user_id == user_id)
+        )
+        stmt = stmt.where(Baggage.check_in_id.in_(passenger_check_ins))
 
-    sql = f"SELECT {COLUMNS} FROM baggage"
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY registered_at DESC LIMIT 500"
-    with engine.connect() as conn:
-        rows = conn.execute(text(sql), params).fetchall()
-    return jsonify([to_dict(r) for r in rows])
-
+    with session_factory() as session:
+        items = session.scalars(stmt.order_by(Baggage.registered_at.desc()).limit(500)).all()
+        return jsonify([item.to_dict() for item in items])
 
 @app.get("/booking/<int:booking_id>")
 @jwt_filter
-@roles_required(*READ_ROLES)
 def baggage_for_booking(booking_id):
     role = get_jwt().get("role")
-    booking_params = {"booking_id": booking_id}
-    booking_sql = "SELECT id FROM bookings WHERE id = :booking_id"
+    if role not in ("ADMIN", "CHECK_IN_AGENT", "PASSENGER"):
+        return jsonify(error="Your role cannot do this."), 403
+
+    booking_stmt = select(Booking.id).where(Booking.id == booking_id)
     if role == "PASSENGER":
-        user_id = _current_user_id()
-        if user_id is None:
-            return error("Invalid user identity.", 401)
-        booking_sql += " AND user_id = :user_id"
-        booking_params["user_id"] = user_id
+        try:
+            user_id = int(get_jwt_identity())
+        except (TypeError, ValueError):
+            return jsonify(error="Invalid user identity."), 401
+        if user_id < 1:
+            return jsonify(error="Invalid user identity."), 401
+        booking_stmt = booking_stmt.where(Booking.user_id == user_id)
 
-    where, filter_params, filter_error = _list_filters()
-    if filter_error:
-        return filter_error
-    params = {**booking_params, **filter_params}
-    where.append("booking.id = :booking_id")
+    filters = []
+    status = request.args.get("status", "").upper()
+    if status:
+        if status not in ("REGISTERED", "SCREENING", "CLEARED", "FLAGGED", "LOADED", "CLAIMED"):
+            return jsonify(error="Unknown status filter."), 400
+        filters.append(Baggage.status == status)
 
-    sql = f"""SELECT {QUALIFIED_COLUMNS}
-              FROM baggage
-              JOIN booking_check_ins AS checkin
-                  ON checkin.id = baggage.check_in_id
-              JOIN passenger_flights AS passenger_flight
-                  ON passenger_flight.id = checkin.passenger_flight_id
-              JOIN booking_passengers AS booking_passenger
-                  ON booking_passenger.id = passenger_flight.passenger_id
-              JOIN bookings AS booking
-                  ON booking.id = booking_passenger.booking_id
-              WHERE {" AND ".join(where)}
-              ORDER BY baggage.registered_at DESC"""
-    with engine.connect() as conn:
-        if conn.execute(text(booking_sql), booking_params).first() is None:
-            return error("Booking not found.", 404)
-        rows = conn.execute(text(sql), params).fetchall()
-    return jsonify([to_dict(row) for row in rows])
+    check_in = request.args.get("check_in_id")
+    if check_in:
+        if not check_in.isdigit():
+            return jsonify(error="check_in_id must be a whole number."), 400
+        filters.append(Baggage.check_in_id == int(check_in))
 
+    tag = request.args.get("tag", "").upper()
+    if tag:
+        filters.append(Baggage.baggage_tag.like(f"%{tag}%"))
+
+    with session_factory() as session:
+        if session.scalar(booking_stmt) is None:
+            return jsonify(error="Booking not found."), 404
+
+        stmt = (
+            select(Baggage)
+            .join(BookingCheckIn, BookingCheckIn.id == Baggage.check_in_id)
+            .join(PassengerFlight, PassengerFlight.id == BookingCheckIn.passenger_flight_id)
+            .join(BookingPassenger, BookingPassenger.id == PassengerFlight.passenger_id)
+            .join(Booking, Booking.id == BookingPassenger.booking_id)
+            .where(Booking.id == booking_id)
+        )
+        if filters:
+            stmt = stmt.where(*filters)
+        items = session.scalars(stmt.order_by(Baggage.registered_at.desc())).all()
+        return jsonify([item.to_dict() for item in items])
 
 @app.post("/")
 @jwt_filter
-@roles_required(*WRITE_ROLES)
 def create_baggage():
-    clean, err = validate(request.get_json(silent=True) or {}, require_all=True)
-    if err:
-        return error(err)
-    for _ in range(5):
-        tag = clean.get("baggage_tag") or "BG" + secrets.token_hex(4).upper()
-        try:
-            with engine.begin() as conn:
-                row = conn.execute(
-                    text(f"""INSERT INTO baggage
-                             (check_in_id, baggage_tag, weight_kg, baggage_type)
-                             VALUES (:check_in_id, :tag, :weight_kg, :baggage_type)
-                             RETURNING {COLUMNS}"""),
-                    {**clean, "tag": tag},
-                ).one()
-            return jsonify(to_dict(row)), 201
-        except IntegrityError:
-            if "baggage_tag" in clean:
-                return error("That baggage tag is already registered.", 409)
-    return error("Could not generate a unique tag. Try again.", 500)
+    role = get_jwt().get("role")
+    if role not in ("ADMIN", "CHECK_IN_AGENT"):
+        return jsonify(error="Your role cannot do this."), 403
 
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify(error="Request body must be a JSON object."), 400
+
+    check_in_id = payload.get("check_in_id")
+    if isinstance(check_in_id, bool) or not isinstance(check_in_id, int) or check_in_id < 1:
+        return jsonify(error="check_in_id must be a positive whole number."), 400
+
+    try:
+        weight_kg = round(float(payload.get("weight_kg")), 2)
+    except (TypeError, ValueError):
+        return jsonify(error="weight_kg must be a number."), 400
+    if not 0 < weight_kg <= 50:
+        return jsonify(error="weight_kg must be above 0 and at most 50."), 400
+
+    baggage_type = str(payload.get("baggage_type", "")).upper()
+    if baggage_type not in ("CHECKED", "CARRY_ON", "OVERSIZED", "SPECIAL"):
+        return jsonify(error="baggage_type must be CHECKED, CARRY_ON, OVERSIZED, or SPECIAL."), 400
+
+    baggage_tag = None
+    if payload.get("baggage_tag"):
+        baggage_tag = str(payload["baggage_tag"]).upper()
+        if not re.fullmatch(r"^[A-Z0-9-]{6,20}$", baggage_tag):
+            return jsonify(error="baggage_tag must be 6-20 characters: letters, numbers or hyphens."), 400
+
+    with session_factory() as session:
+        for attempt in range(5):
+            baggage = Baggage(
+                check_in_id=check_in_id,
+                baggage_tag=baggage_tag or "BG" + secrets.token_hex(4).upper(),
+                weight_kg=weight_kg,
+                baggage_type=baggage_type,
+                status="REGISTERED",
+            )
+            session.add(baggage)
+            try:
+                session.commit()
+                session.refresh(baggage)
+                return jsonify(baggage.to_dict()), 201
+            except IntegrityError:
+                session.rollback()
+                if baggage_tag:
+                    return jsonify(error="That baggage tag is already registered."), 409
+                if attempt == 4:
+                    return jsonify(error="Could not generate a unique tag. Try again."), 500
 
 @app.get("/<int:bag_id>")
 @jwt_filter
-@roles_required(*READ_ROLES)
 def get_baggage(bag_id):
-    params = {"id": bag_id}
-    where = ["id = :id"]
-    if get_jwt().get("role") == "PASSENGER":
-        user_id = _current_user_id()
-        if user_id is None:
-            return error("Invalid user identity.", 401)
-        where.append(PASSENGER_SCOPE)
-        params["user_id"] = user_id
-    with engine.connect() as conn:
-        row = conn.execute(
-            text(f"SELECT {COLUMNS} FROM baggage WHERE {' AND '.join(where)}"), params
-        ).first()
-    return jsonify(to_dict(row)) if row else error("Baggage not found.", 404)
+    role = get_jwt().get("role")
+    if role not in ("ADMIN", "CHECK_IN_AGENT", "PASSENGER"):
+        return jsonify(error="Your role cannot do this."), 403
 
+    stmt = select(Baggage).where(Baggage.id == bag_id)
+    if role == "PASSENGER":
+        try:
+            user_id = int(get_jwt_identity())
+        except (TypeError, ValueError):
+            return jsonify(error="Invalid user identity."), 401
+        if user_id < 1:
+            return jsonify(error="Invalid user identity."), 401
+        passenger_check_ins = (
+            select(BookingCheckIn.id)
+            .join(PassengerFlight, PassengerFlight.id == BookingCheckIn.passenger_flight_id)
+            .join(BookingPassenger, BookingPassenger.id == PassengerFlight.passenger_id)
+            .join(Booking, Booking.id == BookingPassenger.booking_id)
+            .where(Booking.user_id == user_id)
+        )
+        stmt = stmt.where(Baggage.check_in_id.in_(passenger_check_ins))
+
+    with session_factory() as session:
+        baggage = session.scalar(stmt)
+        if baggage is None:
+            return jsonify(error="Baggage not found."), 404
+        return jsonify(baggage.to_dict())
 
 @app.put("/<int:bag_id>")
 @jwt_filter
-@roles_required(*WRITE_ROLES)
 def update_baggage(bag_id):
-    clean, err = validate(request.get_json(silent=True) or {}, require_all=False)
-    if err:
-        return error(err)
-    if not clean:
-        return error("Nothing to update.")
-    sets = ", ".join(f"{k} = :{k}" for k in clean)
-    try:
-        with engine.begin() as conn:
-            row = conn.execute(
-                text(f"UPDATE baggage SET {sets} WHERE id = :id RETURNING {COLUMNS}"),
-                {**clean, "id": bag_id},
-            ).first()
-    except IntegrityError:
-        return error("That baggage tag is already registered.", 409)
-    return jsonify(to_dict(row)) if row else error("Baggage not found.", 404)
+    role = get_jwt().get("role")
+    if role not in ("ADMIN", "CHECK_IN_AGENT"):
+        return jsonify(error="Your role cannot do this."), 403
 
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify(error="Request body must be a JSON object."), 400
+
+    changes = {}
+    if "check_in_id" in payload:
+        check_in_id = payload["check_in_id"]
+        if isinstance(check_in_id, bool) or not isinstance(check_in_id, int) or check_in_id < 1:
+            return jsonify(error="check_in_id must be a positive whole number."), 400
+        changes["check_in_id"] = check_in_id
+
+    if "weight_kg" in payload:
+        try:
+            weight_kg = round(float(payload["weight_kg"]), 2)
+        except (TypeError, ValueError):
+            return jsonify(error="weight_kg must be a number."), 400
+        if not 0 < weight_kg <= 50:
+            return jsonify(error="weight_kg must be above 0 and at most 50."), 400
+        changes["weight_kg"] = weight_kg
+
+    if "baggage_type" in payload:
+        baggage_type = str(payload["baggage_type"]).upper()
+        if baggage_type not in ("CHECKED", "CARRY_ON", "OVERSIZED", "SPECIAL"):
+            return jsonify(error="baggage_type must be CHECKED, CARRY_ON, OVERSIZED, or SPECIAL."), 400
+        changes["baggage_type"] = baggage_type
+
+    if payload.get("baggage_tag"):
+        baggage_tag = str(payload["baggage_tag"]).upper()
+        if not re.fullmatch(r"^[A-Z0-9-]{6,20}$", baggage_tag):
+            return jsonify(error="baggage_tag must be 6-20 characters: letters, numbers or hyphens."), 400
+        changes["baggage_tag"] = baggage_tag
+
+    if not changes:
+        return jsonify(error="Nothing to update."), 400
+
+    with session_factory() as session:
+        baggage = session.get(Baggage, bag_id)
+        if baggage is None:
+            return jsonify(error="Baggage not found."), 404
+
+        for field, value in changes.items():
+            setattr(baggage, field, value)
+
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            return jsonify(error="That baggage tag is already registered."), 409
+
+        session.refresh(baggage)
+        return jsonify(baggage.to_dict())
 
 @app.delete("/<int:bag_id>")
 @jwt_filter
-@roles_required("ADMIN")
 def delete_baggage(bag_id):
-    with engine.begin() as conn:
-        n = conn.execute(text("DELETE FROM baggage WHERE id = :id"), {"id": bag_id}).rowcount
-    return ("", 204) if n else error("Baggage not found.", 404)
+    if get_jwt().get("role") not in ("ADMIN", "CHECK_IN_AGENT"):
+        return jsonify(error="Your role cannot do this."), 403
 
-init_db()
+    with session_factory() as session:
+        baggage = session.get(Baggage, bag_id)
+        if baggage is None:
+            return jsonify(error="Baggage not found."), 404
+        session.delete(baggage)
+        session.commit()
+        return "", 204
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5008")))
+    app.run(host="0.0.0.0", port=5008)

@@ -1,11 +1,10 @@
 import os
 import re
 from datetime import datetime
-from flasgger import Swagger
 from flask import Flask, jsonify, redirect, render_template, request
 from flask_jwt_extended import JWTManager, get_jwt, verify_jwt_in_request
 from flask_jwt_extended.exceptions import JWTExtendedException
-from sqlalchemy import DateTime, String, create_engine, func
+from sqlalchemy import DateTime, String, create_engine, event, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from jwt_filter import jwt_filter
@@ -23,22 +22,9 @@ app.config.update(
     JWT_COOKIE_SECURE=False,
     JWT_COOKIE_SAMESITE="Lax",
     JWT_COOKIE_CSRF_PROTECT=True,
-    SWAGGER={
-        "title": "Airport Management Airlines API",
-        "uiversion": 3,
-        "specs_route": "/apidocs/",
-        "securityDefinitions": {
-            "cookieAuth": {
-                "type": "apiKey",
-                "in": "cookie",
-                "name": "access_token_cookie",
-            }
-        }
-    }
 )
 
 JWTManager(app)
-Swagger(app)
 
 class Airline(Base):
     __tablename__ = "airlines"
@@ -63,6 +49,13 @@ class Airline(Base):
         }
 
 engine = create_engine(os.getenv("DATABASE_URL"))
+if engine.dialect.name == "sqlite":
+    @event.listens_for(engine, "connect")
+    def enable_sqlite_foreign_keys(connection, _):
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 Airline.__table__.create(engine, checkfirst=True)
 session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
