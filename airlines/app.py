@@ -5,7 +5,7 @@ from flasgger import Swagger
 from flask import Flask, jsonify, redirect, render_template, request
 from flask_jwt_extended import JWTManager, get_jwt, verify_jwt_in_request
 from flask_jwt_extended.exceptions import JWTExtendedException
-from sqlalchemy import DateTime, String, create_engine, func, text
+from sqlalchemy import DateTime, String, create_engine, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from jwt_filter import jwt_filter
@@ -33,8 +33,8 @@ app.config.update(
                 "in": "cookie",
                 "name": "access_token_cookie",
             }
-        },
-    },
+        }
+    }
 )
 
 JWTManager(app)
@@ -64,55 +64,26 @@ class Airline(Base):
 
 engine = create_engine(os.getenv("DATABASE_URL"))
 Airline.__table__.create(engine, checkfirst=True)
-with engine.begin() as connection:
-    connection.execute(
-        text("ALTER TABLE airlines ADD COLUMN IF NOT EXISTS icao_code VARCHAR(3)")
-    )
-    connection.execute(
-        text("ALTER TABLE airlines ADD COLUMN IF NOT EXISTS country VARCHAR(100)")
-    )
-    connection.execute(
-        text("ALTER TABLE airlines ADD COLUMN IF NOT EXISTS website VARCHAR(255)")
-    )
-    connection.execute(
-        text(
-            "ALTER TABLE airlines ADD COLUMN IF NOT EXISTS created_at "
-            "TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP"
-        )
-    )
-    connection.execute(
-        text(
-            "CREATE UNIQUE INDEX IF NOT EXISTS uq_airlines_icao_code "
-            "ON airlines (icao_code)"
-        )
-    )
 session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
 
 @app.get("/")
-def airlines_root():
-    response_type = request.accept_mimetypes.best_match(
-        ["application/json", "text/html"]
-    )
-
-    if response_type == "application/json":
-        return list_airlines()
+def get_airlines():
+    response_type = request.accept_mimetypes.best_match(["application/json", "text/html"])
 
     try:
         verify_jwt_in_request()
     except JWTExtendedException:
-        return redirect("/auth/login")
+        if response_type == "text/html":
+            return redirect("/auth/login")
+        return jsonify(error="Missing or invalid authentication token"), 401
+
+    if response_type == "application/json":
+        with session_factory() as session:
+            airlines = session.query(Airline).order_by(Airline.name).all()
+            return jsonify(airlines=[airline.to_dict() for airline in airlines]), 200
 
     return render_template("index.html", can_modify=get_jwt().get("role") == "ADMIN")
-
-
-@jwt_filter
-def list_airlines():
-    with session_factory() as session:
-        airlines = session.query(Airline).order_by(Airline.name).all()
-
-        return jsonify(airlines=[airline.to_dict() for airline in airlines]), 200
-
 
 @app.get("/<int:airline_id>")
 @jwt_filter
@@ -124,7 +95,6 @@ def get_airline(airline_id: int):
             return jsonify(error="Airline not found"), 404
 
         return jsonify(airline=airline.to_dict()), 200
-
 
 @app.post("/")
 @jwt_filter
@@ -142,10 +112,7 @@ def create_airline():
 
     required_fields = {"name", "iata_code", "icao_code", "country"}
     if required_fields - set(payload):
-        return jsonify(
-            error="Missing required airline fields: "
-            + ", ".join(sorted(required_fields - set(payload)))
-        ), 400
+        return jsonify(error="Missing required airline fields: " + ", ".join(sorted(required_fields - set(payload)))), 400
 
     name = payload["name"]
     iata_code = payload["iata_code"]
@@ -166,9 +133,7 @@ def create_airline():
 
     iata_code = iata_code.strip().upper()
 
-    if not isinstance(icao_code, str) or not re.fullmatch(
-        r"[A-Za-z0-9]{3}", icao_code.strip()
-    ):
+    if not isinstance(icao_code, str) or not re.fullmatch(r"[A-Za-z0-9]{3}", icao_code.strip()):
         return jsonify(error="icao_code must be a 3-character code"), 400
 
     icao_code = icao_code.strip().upper()
@@ -189,25 +154,16 @@ def create_airline():
             return jsonify(error="website must be at most 255 characters"), 400
 
     with session_factory() as session:
-        airline = Airline(
-            name=name,
-            iata_code=iata_code,
-            icao_code=icao_code,
-            country=country,
-            website=website,
-        )
+        airline = Airline(name=name, iata_code=iata_code, icao_code=icao_code, country=country, website=website)
         session.add(airline)
 
         try:
             session.commit()
         except IntegrityError:
             session.rollback()
-            return jsonify(
-                error="An airline with that name or code already exists"
-            ), 409
+            return jsonify(error="An airline with that name or code already exists"), 409
 
         return jsonify(airline=airline.to_dict()), 201
-
 
 @app.put("/<int:airline_id>")
 @jwt_filter
@@ -256,9 +212,7 @@ def update_airline(airline_id: int):
         if "icao_code" in payload:
             icao_code = payload["icao_code"]
 
-            if not isinstance(icao_code, str) or not re.fullmatch(
-                r"[A-Za-z0-9]{3}", icao_code.strip()
-            ):
+            if not isinstance(icao_code, str) or not re.fullmatch(r"[A-Za-z0-9]{3}", icao_code.strip()):
                 return jsonify(error="icao_code must be a 3-character code"), 400
 
             airline.icao_code = icao_code.strip().upper()
@@ -294,12 +248,9 @@ def update_airline(airline_id: int):
             session.commit()
         except IntegrityError:
             session.rollback()
-            return jsonify(
-                error="An airline with that name or code already exists"
-            ), 409
+            return jsonify(error="An airline with that name or code already exists"), 409
 
         return jsonify(airline=airline.to_dict()), 200
-
 
 @app.delete("/<int:airline_id>")
 @jwt_filter
