@@ -155,10 +155,19 @@ h3 {
     margin-bottom: 1.2rem;
 }
 
-.price-field {
+.booking-fields {
+    display: grid;
+    gap: .8rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.booking-fields label {
     display: grid;
     gap: .4rem;
-    max-width: 18rem;
+}
+
+.booking-fields .flight-field {
+    grid-column: 1 / -1;
 }
 
 label {
@@ -195,38 +204,6 @@ select[multiple] {
 
 .flight-note {
     margin: 1.2rem 0 .8rem;
-}
-
-.passenger-list {
-    display: grid;
-    gap: .8rem;
-}
-
-.passenger-card {
-    border: 1px solid var(--line);
-    padding: 1rem;
-}
-
-.passenger-heading {
-    align-items: center;
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: .8rem;
-}
-
-.passenger-fields {
-    display: grid;
-    gap: .8rem;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.passenger-fields label {
-    display: grid;
-    gap: .4rem;
-}
-
-.passenger-fields .flight-field {
-    grid-column: 1 / -1;
 }
 
 .field-help {
@@ -404,33 +381,19 @@ button:disabled {
     margin: 0;
 }
 
-.booking-passengers {
+.booking-flights {
     border-top: 1px solid var(--line);
     padding-top: .9rem;
 }
 
-.booking-passengers h3 {
+.booking-flights h3 {
     margin-bottom: .6rem;
 }
 
-.passenger-summary {
-    border-top: 1px solid #edf0ed;
-    padding: .65rem 0;
-}
-
-.passenger-summary:first-of-type {
-    border-top: 0;
-}
-
-.passenger-name {
-    font-weight: 700;
-    margin-bottom: .25rem;
-}
-
-.passenger-flights {
+.booking-flights p {
     color: var(--muted);
     font-size: .82rem;
-    margin: .35rem 0 0;
+    margin: 0;
 }
 
 .access-panel {
@@ -465,12 +428,12 @@ button:disabled {
         padding: .9rem;
     }
 
-    .passenger-fields,
+    .booking-fields,
     .booking-meta {
         grid-template-columns: 1fr;
     }
 
-    .passenger-fields .flight-field {
+    .booking-fields .flight-field {
         grid-column: auto;
     }
 

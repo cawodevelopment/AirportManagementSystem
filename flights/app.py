@@ -21,7 +21,19 @@ app.config.update(
     JWT_TOKEN_LOCATION=["cookies"],
     JWT_COOKIE_SECURE=False,
     JWT_COOKIE_SAMESITE="Lax",
-    JWT_COOKIE_CSRF_PROTECT=True
+    JWT_COOKIE_CSRF_PROTECT=True,
+    SWAGGER={
+            "title": "Airport Management Flights API",
+            "uiversion": 3,
+            "specs_route": "/apidocs/",
+            "securityDefinitions": {
+                "cookieAuth": {
+                    "type": "apiKey",
+                    "in": "cookie",
+                    "name": "access_token_cookie",
+                }
+            },
+        }
 )
 
 db.init_app(app)

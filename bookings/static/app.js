@@ -1,7 +1,6 @@
 const bookingsUrl = "/bookings/";
 const flightsUrl = "/flights/?per_page=100";
-const passengerList = document.querySelector("#passenger-list");
-const passengerTemplate = document.querySelector("#passenger-template");
+const flightSelect = document.querySelector("#flight-select");
 const bookingList = document.querySelector("#booking-list");
 const bookingCount = document.querySelector("#booking-count");
 const message = document.querySelector("#message");
@@ -51,42 +50,27 @@ function flightLabel(flight) {
 }
 
 function updateFlightOptions() {
-    passengerList.querySelectorAll("[data-flight-select]").forEach((select) => {
-        const selected = new Set(Array.from(select.selectedOptions, (option) => option.value));
-        select.replaceChildren();
-        if (!availableFlights.length) {
-            const option = document.createElement("option");
-            option.textContent = "No upcoming flights are available.";
-            option.disabled = true;
-            select.append(option);
-            select.disabled = true;
-            return;
-        }
+    const selected = new Set(Array.from(flightSelect.selectedOptions, (option) => option.value));
+    flightSelect.replaceChildren();
+    if (!availableFlights.length) {
+        const option = document.createElement("option");
+        option.textContent = "No upcoming flights are available.";
+        option.disabled = true;
+        flightSelect.append(option);
+        flightSelect.disabled = true;
+        submitButton.disabled = true;
+        return;
+    }
 
-        availableFlights.forEach((flight) => {
-            const option = document.createElement("option");
-            option.value = String(flight.id);
-            option.textContent = flightLabel(flight);
-            option.selected = selected.has(option.value);
-            select.append(option);
-        });
-        select.disabled = false;
+    availableFlights.forEach((flight) => {
+        const option = document.createElement("option");
+        option.value = String(flight.id);
+        option.textContent = flightLabel(flight);
+        option.selected = selected.has(option.value);
+        flightSelect.append(option);
     });
-    submitButton.disabled = availableFlights.length === 0;
-}
-
-function addPassenger() {
-    passengerList.append(passengerTemplate.content.cloneNode(true));
-    updatePassengerControls();
-    updateFlightOptions();
-}
-
-function updatePassengerControls() {
-    const cards = passengerList.querySelectorAll(".passenger-card");
-    cards.forEach((card, index) => {
-        card.querySelector("[data-passenger-title]").textContent = `Passenger ${index + 1}`;
-        card.querySelector(".remove-passenger").hidden = cards.length === 1;
-    });
+    flightSelect.disabled = false;
+    submitButton.disabled = false;
 }
 
 async function loadFlights() {
@@ -134,8 +118,9 @@ function renderBooking(booking) {
     const reference = document.createElement("h3");
     const status = document.createElement("span");
     const meta = document.createElement("dl");
-    const passengersSection = document.createElement("section");
-    const passengersHeading = document.createElement("h3");
+    const flightsSection = document.createElement("section");
+    const flightsHeading = document.createElement("h3");
+    const flightsSummary = document.createElement("p");
 
     card.className = "booking-card";
     header.className = "booking-heading";
@@ -146,32 +131,15 @@ function renderBooking(booking) {
     header.append(reference, status);
     meta.className = "booking-meta";
     appendMeta(meta, "Booked", formatBookingDate(booking.booking_date));
-    appendMeta(meta, "Passengers", String(booking.number_of_passengers));
+    appendMeta(meta, "Passengers", String(booking.passengers));
     appendMeta(meta, "Total price", booking.total_price);
 
-    passengersSection.className = "booking-passengers";
-    passengersHeading.textContent = "Passengers and flights";
-    passengersSection.append(passengersHeading);
-    booking.passengers.forEach((passenger) => {
-        const passengerElement = document.createElement("div");
-        const name = document.createElement("p");
-        const flights = document.createElement("p");
-        passengerElement.className = "passenger-summary";
-        name.className = "passenger-name";
-        name.textContent = `${passenger.first_name} ${passenger.last_name}`;
-        if (passenger.email) name.textContent += ` | ${passenger.email}`;
-        flights.className = "passenger-flights";
-        flights.textContent = passenger.flights.map((flight) => {
-            const checkIn = flight.check_in;
-            return checkIn
-                ? `Flight ${flight.flight_id} | Checked in${checkIn.seat_number ? ` | Seat ${checkIn.seat_number}` : ""}`
-                : `Flight ${flight.flight_id} | Not checked in`;
-        }).join(" ; ");
-        passengerElement.append(name, flights);
-        passengersSection.append(passengerElement);
-    });
+    flightsSection.className = "booking-flights";
+    flightsHeading.textContent = "Flights";
+    flightsSummary.textContent = booking.flight_ids.map((flightId) => `Flight ${flightId}`).join(" ; ");
+    flightsSection.append(flightsHeading, flightsSummary);
 
-    card.append(header, meta, passengersSection);
+    card.append(header, meta, flightsSection);
     if (booking.status !== "CANCELLED") {
         const actions = document.createElement("div");
         const cancel = document.createElement("button");
@@ -214,31 +182,15 @@ async function loadBookings(successMessage = "") {
 }
 
 function bookingPayload() {
-    const totalPrice = document.querySelector("#total-price").value;
-    const passengers = Array.from(passengerList.querySelectorAll(".passenger-card"), (card) => ({
-        first_name: card.querySelector('[name="first_name"]').value.trim(),
-        last_name: card.querySelector('[name="last_name"]').value.trim(),
-        email: card.querySelector('[name="email"]').value.trim() || null,
-        flight_ids: Array.from(
-            card.querySelector("[data-flight-select]").selectedOptions,
-            (option) => Number(option.value)
-        ),
-    }));
-    return { passengers, total_price: totalPrice };
+    return {
+        passengers: Number(document.querySelector("#passengers").value),
+        flight_ids: Array.from(flightSelect.selectedOptions, (option) => Number(option.value)),
+        total_price: document.querySelector("#total-price").value,
+    };
 }
 
-document.querySelector("#add-passenger").addEventListener("click", addPassenger);
 document.querySelector("#refresh").addEventListener("click", () => loadBookings());
 
-passengerList.addEventListener("click", (event) => {
-    const button = event.target.closest(".remove-passenger");
-    if (!button) return;
-    button.closest(".passenger-card").remove();
-    updatePassengerControls();
-});
-
-passengerList.append(passengerTemplate.content.cloneNode(true));
-updatePassengerControls();
 loadFlights();
 loadBookings();
 
@@ -251,8 +203,6 @@ document.querySelector("#booking-form").addEventListener("submit", async (event)
             body: JSON.stringify(bookingPayload()),
         });
         event.currentTarget.reset();
-        passengerList.replaceChildren();
-        addPassenger();
         await loadBookings("Booking created.");
     } catch (error) {
         showMessage(error.message, true);

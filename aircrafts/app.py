@@ -19,11 +19,24 @@ app.config.update(
     JWT_TOKEN_LOCATION=["cookies"],
     JWT_COOKIE_SECURE=False,
     JWT_COOKIE_SAMESITE="Lax",
-    JWT_COOKIE_CSRF_PROTECT=True
+    JWT_COOKIE_CSRF_PROTECT=True,
+    SWAGGER={
+            "title": "Airport Management Aircrafts API",
+            "uiversion": 3,
+            "specs_route": "/apidocs/",
+            "securityDefinitions": {
+                "cookieAuth": {
+                    "type": "apiKey",
+                    "in": "cookie",
+                    "name": "access_token_cookie",
+                }
+            },
+        }
 )
 
 db.init_app(app)
 JWTManager(app)
+Swagger(app)
 
 with app.app_context():
     db.metadata.create_all(bind=db.engine, tables=[Aircraft.__table__])
