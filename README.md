@@ -67,6 +67,20 @@ Open the application at <http://localhost:8080>. The login page is at
 Newly registered accounts have the Passenger role. Admin-only features require
 an account with the Admin role.
 
+### Demo accounts
+
+The included demo database has these role-specific login email addresses:
+
+| Role | Login email |
+| --- | --- |
+| Admin | `admin@example.test` |
+| Airline staff | `staff@example.test` |
+| Pilot | `pilot@example.test` |
+| Check-in agent | `agent@example.test` |
+| Passenger | `passenger@example.test` |
+
+Shared password : `uvNot3Z2TapHi7-ZtCb06w7b`
+
 ## 4. Stop the application
 
 Run this from the project folder:
