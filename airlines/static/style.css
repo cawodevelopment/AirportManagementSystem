@@ -250,6 +250,10 @@ th {
     text-transform: uppercase;
 }
 
+td {
+    border-bottom: 0;
+}
+
 .actions {
     display: flex;
     flex-wrap: wrap;

@@ -124,12 +124,13 @@ document.querySelector("#refresh").addEventListener("click", () => loadAirlines(
 if (canModify) {
     document.querySelector("#airline-form").addEventListener("submit", async (event) => {
         event.preventDefault();
+        const form = event.currentTarget;
         try {
             await requestJson(`${api}/`, {
                 method: "POST",
-                body: JSON.stringify(formValues(event.currentTarget)),
+                body: JSON.stringify(formValues(form)),
             });
-            event.currentTarget.reset();
+            form.reset();
             await loadAirlines("Airline added.");
         } catch (error) {
             showMessage(error.message, true);

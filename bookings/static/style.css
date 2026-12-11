@@ -188,6 +188,7 @@ select {
     border: 1px solid var(--line);
     border-radius: 3px;
     color: var(--ink);
+    height: 2.7rem;
     min-height: 2.7rem;
     padding: .65rem .75rem;
 }
@@ -196,10 +197,6 @@ input:focus,
 select:focus {
     border-color: var(--mint-deep);
     outline: 2px solid #c9e5d566;
-}
-
-select[multiple] {
-    min-height: 8rem;
 }
 
 .flight-note {
@@ -362,13 +359,14 @@ button:disabled {
 .booking-meta {
     display: grid;
     gap: .5rem 1rem;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    margin: 0 0 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    margin: 0;
 }
 
 .booking-meta div {
     display: grid;
     gap: .2rem;
+    min-width: 0;
 }
 
 .booking-meta dt {
@@ -378,22 +376,43 @@ button:disabled {
 }
 
 .booking-meta dd {
+    overflow-wrap: anywhere;
     margin: 0;
 }
 
 .booking-flights {
-    border-top: 1px solid var(--line);
-    padding-top: .9rem;
+    border-bottom: 1px solid var(--line);
+    margin: 0 0 .85rem;
+    padding-bottom: .85rem;
 }
 
-.booking-flights h3 {
-    margin-bottom: .6rem;
+.booking-flights div {
+    display: grid;
+    gap: .2rem;
 }
 
-.booking-flights p {
+.booking-flights dt {
+    color: var(--muted);
+    font-size: .74rem;
+    text-transform: uppercase;
+}
+
+.booking-flights dd {
     color: var(--muted);
     font-size: .82rem;
     margin: 0;
+}
+
+.booking-details {
+    align-items: center;
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.booking-actions {
+    margin: 0;
+    white-space: nowrap;
 }
 
 .access-panel {
@@ -439,5 +458,13 @@ button:disabled {
 
     .toolbar {
         align-items: flex-start;
+    }
+
+    .booking-details {
+        grid-template-columns: 1fr;
+    }
+
+    .booking-actions {
+        justify-content: flex-start;
     }
 }

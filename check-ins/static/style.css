@@ -100,6 +100,7 @@ input, select {
     border: 1px solid var(--line);
     border-radius: 3px;
     color: var(--ink);
+    height: 2.7rem;
     min-height: 2.7rem;
     padding: .65rem .75rem;
     width: 100%;
@@ -139,6 +140,7 @@ button.danger:hover { background: #d95f4c; }
 table { border-collapse: collapse; text-align: left; width: 100%; }
 th, td { border-bottom: 1px solid var(--line); padding: .7rem .55rem; vertical-align: middle; }
 th { color: var(--muted); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
+td { border-bottom: 0; }
 
 .status {
     background: #eef5ed;

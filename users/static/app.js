@@ -2,7 +2,11 @@ const isAdmin = document.body.dataset.admin === 'true';
 const userList = document.querySelector('#user-list');
 const form = document.querySelector('#account-form');
 const notice = document.querySelector('#notice');
+const roleSelect = document.querySelector('#role');
+const airlineSelect = document.querySelector('#airline-id');
 let selectedUserId = null;
+let airlinesById = new Map();
+let airlineOptionsAvailable = !isAdmin;
 
 function csrfToken() {
     const cookie = document.cookie.split('; ').find((value) => value.startsWith('csrf_access_token='));
@@ -20,6 +24,26 @@ function accountUrl() {
         : '/users/me';
 }
 
+async function loadAirlineOptions() {
+    const response = await fetch('/airlines/', { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error(await readError(response));
+    const { airlines } = await response.json();
+    if (!Array.isArray(airlines)) throw new Error('The airline list response was invalid.');
+
+    airlinesById = new Map(airlines.map((airline) => [String(airline.id), airline.name]));
+    airlineSelect.replaceChildren(new Option('No airline assignment', ''));
+    for (const airline of airlines) {
+        airlineSelect.add(new Option(`${airline.name} (ID ${airline.id})`, String(airline.id)));
+    }
+    airlineOptionsAvailable = true;
+}
+
+function updateAirlineField() {
+    if (!isAdmin) return;
+    const canAssign = airlineOptionsAvailable && ['AIRLINE_STAFF', 'PILOT'].includes(roleSelect.value);
+    airlineSelect.disabled = !canAssign;
+}
+
 async function readError(response) {
     const body = await response.json().catch(() => ({}));
     return body.error || 'Something went wrong. Please try again.';
@@ -27,6 +51,7 @@ async function readError(response) {
 
 async function loadAccount(userId) {
     if (isAdmin) selectedUserId = userId;
+    if (isAdmin) await airlineOptionsReady;
     const response = await fetch(accountUrl());
     if (!response.ok) {
         showNotice(await readError(response), true);
@@ -37,6 +62,11 @@ async function loadAccount(userId) {
     form.elements.last_name.value = user.last_name;
     form.elements.email.value = user.email;
     form.elements.password.value = '';
+    if (isAdmin) {
+        roleSelect.value = user.role;
+        updateAirlineField();
+        airlineSelect.value = user.airline_id == null ? '' : String(user.airline_id);
+    }
     form.hidden = false;
     if (isAdmin) {
         document.querySelector('#account-title').textContent =
@@ -46,15 +76,16 @@ async function loadAccount(userId) {
 }
 
 async function loadUsers() {
+    await airlineOptionsReady;
     const response = await fetch('/users/api/users');
     if (!response.ok) {
-        userList.innerHTML = '<tr><td colspan="4">Unable to load users.</td></tr>';
+        userList.innerHTML = '<tr><td colspan="5">Unable to load users.</td></tr>';
         showNotice(await readError(response), true);
         return;
     }
     const { users } = await response.json();
     if (!users.length) {
-        userList.innerHTML = '<tr><td colspan="4">No other user accounts.</td></tr>';
+        userList.innerHTML = '<tr><td colspan="5">No other user accounts.</td></tr>';
         return;
     }
     userList.replaceChildren(...users.map((user) => {
@@ -63,6 +94,9 @@ async function loadUsers() {
             `${user.first_name} ${user.last_name}`,
             user.email,
             user.role,
+            user.airline_id == null
+                ? '—'
+                : `${airlinesById.get(String(user.airline_id)) || 'Airline'} (ID ${user.airline_id})`,
         ]) {
             const cell = document.createElement('td');
             cell.textContent = value;
@@ -82,8 +116,18 @@ async function loadUsers() {
 
 form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (isAdmin && !airlineOptionsAvailable) {
+        showNotice('Airline assignments could not be loaded. Refresh and try again.', true);
+        return;
+    }
     const payload = Object.fromEntries(new FormData(form));
     if (!payload.password) delete payload.password;
+    if (isAdmin) {
+        payload.role = roleSelect.value;
+        payload.airline_id = ['AIRLINE_STAFF', 'PILOT'].includes(roleSelect.value) && airlineSelect.value
+            ? Number(airlineSelect.value)
+            : null;
+    }
     const response = await fetch(accountUrl(), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken() },
@@ -93,7 +137,13 @@ form.addEventListener('submit', async (event) => {
         showNotice(await readError(response), true);
         return;
     }
+    const { user } = await response.json();
     form.elements.password.value = '';
+    if (isAdmin) {
+        roleSelect.value = user.role;
+        updateAirlineField();
+        airlineSelect.value = user.airline_id == null ? '' : String(user.airline_id);
+    }
     showNotice(isAdmin ? 'User details have been saved.' : 'Your account details have been saved.');
     if (isAdmin) await loadUsers();
 });
@@ -121,14 +171,17 @@ document.querySelector('#delete-account').addEventListener('click', async () => 
     }
 });
 
+const airlineOptionsReady = isAdmin
+    ? loadAirlineOptions().catch((error) => {
+        airlineSelect.disabled = true;
+        airlineOptionsAvailable = false;
+        showNotice(error.message, true);
+    })
+    : Promise.resolve();
+
 if (isAdmin) {
+    roleSelect.addEventListener('change', updateAirlineField);
     loadUsers();
 } else {
     loadAccount();
 }
-
-document.querySelector('#cancel-edit')?.addEventListener('click', () => {
-    selectedUserId = null;
-    form.hidden = true;
-    showNotice('');
-});

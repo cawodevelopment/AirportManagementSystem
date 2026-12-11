@@ -143,6 +143,7 @@ select {
     border: 1px solid var(--line);
     border-radius: 3px;
     color: var(--ink);
+    height: 2.7rem;
     min-height: 2.7rem;
     padding: .65rem .75rem;
 }
@@ -229,6 +230,10 @@ th {
     text-transform: uppercase;
 }
 
+td {
+    border-bottom: 0;
+}
+
 .actions {
     display: flex;
     flex-wrap: wrap;
@@ -240,8 +245,51 @@ th {
     padding: .3rem .55rem;
 }
 
-details {
-    min-width: 180px;
+.dialog {
+    border: 0;
+    border-radius: 4px;
+    box-shadow: 0 18px 70px #1e2b2a33;
+    max-width: 480px;
+    padding: 0;
+    width: calc(100% - 2rem);
+}
+
+.dialog::backdrop {
+    background: #1e2b2a66;
+}
+
+.dialog form {
+    display: grid;
+    gap: 1rem;
+    padding: 1.7rem;
+}
+
+.dialog-heading {
+    align-items: start;
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: .5rem;
+}
+
+.dialog h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.8rem;
+    margin: 0;
+}
+
+.icon-button {
+    background: transparent;
+    border: 0;
+    color: var(--muted);
+    font-size: 1.8rem;
+    min-height: 0;
+    padding: 0 .3rem;
+}
+
+.dialog-actions {
+    display: flex;
+    gap: .6rem;
+    justify-content: flex-end;
 }
 
 details summary {

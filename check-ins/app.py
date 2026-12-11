@@ -3,7 +3,7 @@ import os
 from flask import Flask, jsonify, render_template, request
 from flask_jwt_extended import JWTManager, get_jwt, get_jwt_identity
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import DateTime, Integer, String, event, select
+from sqlalchemy import DateTime, Integer, String, event, select, text
 from sqlalchemy.orm import Mapped, mapped_column
 from werkzeug.middleware.proxy_fix import ProxyFix
 from jwt_filter import jwt_filter
@@ -44,6 +44,35 @@ class CheckIn(db.Model):
             "checked_in_at": self.checked_in_at.isoformat() if self.checked_in_at else None,
         }
 
+def normalized_id(value: str) -> str | None:
+    try:
+        parsed = int(value.strip())
+    except ValueError:
+        return None
+    return str(parsed) if parsed > 0 else None
+
+def serialize_checkin(checkin: CheckIn, include_passenger: bool = True) -> dict:
+    result = checkin.to_dict()
+    if not include_passenger:
+        result.pop("passenger_id", None)
+    return result
+
+def booking_details(booking_id: str):
+    return db.session.execute(
+        text("SELECT user_id, status FROM bookings WHERE id = :booking_id"),
+        {"booking_id": int(booking_id)},
+    ).first()
+
+def validate_booking_owner(booking_id: str, passenger_id: str):
+    booking = booking_details(booking_id)
+    if booking is None:
+        return jsonify({"error": "Booking not found"}), 404
+    if booking.status == "CANCELLED":
+        return jsonify({"error": "Cancelled bookings cannot be checked in"}), 409
+    if str(booking.user_id) != passenger_id:
+        return jsonify({"error": "Passenger ID must match the booking owner's account"}), 400
+    return None
+
 with app.app_context():
     if db.engine.dialect.name == "sqlite":
         @event.listens_for(db.engine, "connect")
@@ -64,14 +93,16 @@ def get_checkins():
     user_id = str(get_jwt_identity())
     response_type = request.accept_mimetypes.best_match(["application/json", "text/html"])
     if response_type == "text/html":
-        return render_template("index.html", user_id=user_id, role=role, can_modify=role in {"CHECK_IN_AGENT", "ADMIN"})
+        return render_template("index.html", role=role, can_modify=role in {"CHECK_IN_AGENT", "ADMIN"})
 
     stmt = select(CheckIn).order_by(CheckIn.id.desc())
     if role == "PASSENGER":
         stmt = stmt.where(CheckIn.passenger_id == user_id)
 
     items = db.session.scalars(stmt).all()
-    return jsonify({"checkins": [item.to_dict() for item in items]}), 200
+    return jsonify(
+        {"checkins": [serialize_checkin(item, include_passenger=role != "PASSENGER") for item in items]}
+    ), 200
 
 @app.get("/booking/<string:booking_id>")
 @jwt_filter
@@ -86,7 +117,143 @@ def get_checkins_by_booking_id(booking_id: str):
         stmt = stmt.where(CheckIn.passenger_id == user_id)
 
     items = db.session.scalars(stmt).all()
-    return jsonify({"booking_id": booking_id, "checkins": [item.to_dict() for item in items]}), 200
+    return jsonify(
+        {
+            "booking_id": booking_id,
+            "checkins": [
+                serialize_checkin(item, include_passenger=role != "PASSENGER")
+                for item in items
+            ],
+        }
+    ), 200
+
+@app.get("/options")
+@jwt_filter
+def get_checkin_options():
+    role = str((get_jwt() or {}).get("role", "")).upper()
+    if role not in ("PASSENGER", "CHECK_IN_AGENT", "ADMIN"):
+        return jsonify({"error": "Forbidden: insufficient role permissions"}), 403
+
+    user_id = None
+    if role == "PASSENGER":
+        user_id = normalized_id(str(get_jwt_identity()))
+        if user_id is None:
+            return jsonify({"error": "Invalid user identity"}), 401
+
+        booking_rows = db.session.execute(
+            text(
+                """
+                SELECT id, booking_reference, status
+                FROM bookings
+                WHERE user_id = :user_id
+                ORDER BY id DESC
+                """
+            ),
+            {"user_id": int(user_id)},
+        ).mappings()
+        bookings = [
+            {
+                "id": row["id"],
+                "booking_reference": row["booking_reference"],
+                "status": row["status"],
+            }
+            for row in booking_rows
+        ]
+
+        checkin_rows = db.session.execute(
+            text(
+                """
+                SELECT checkins.id, checkins.booking_id, checkins.seat_number,
+                       checkins.status, bookings.booking_reference
+                FROM checkins
+                LEFT JOIN bookings ON CAST(bookings.id AS TEXT) = checkins.booking_id
+                WHERE checkins.passenger_id = :user_id
+                ORDER BY checkins.id DESC
+                """
+            ),
+            {"user_id": user_id},
+        ).mappings()
+        checkins = [
+            {
+                "id": row["id"],
+                "booking_id": row["booking_id"],
+                "seat_number": row["seat_number"],
+                "status": row["status"],
+                "booking_reference": row["booking_reference"],
+            }
+            for row in checkin_rows
+        ]
+        return jsonify({"bookings": bookings, "checkins": checkins}), 200
+
+    booking_rows = db.session.execute(
+        text(
+            """
+            SELECT bookings.id, bookings.booking_reference, bookings.user_id, bookings.status,
+                   users.first_name, users.last_name, users.email
+            FROM bookings
+            LEFT JOIN users ON users.id = bookings.user_id
+            WHERE (:user_id IS NULL OR bookings.user_id = :user_id)
+            ORDER BY bookings.id DESC
+            """
+        ),
+        {"user_id": int(user_id) if user_id is not None else None},
+    ).mappings()
+    bookings = []
+    for row in booking_rows:
+        booking = {
+            "id": row["id"],
+            "booking_reference": row["booking_reference"],
+            "status": row["status"],
+        }
+        passenger_name = " ".join(
+            part for part in (row["first_name"], row["last_name"]) if part
+        ).strip() or f"Account {row['user_id']}"
+        booking.update(
+            {
+                "user_id": row["user_id"],
+                "passenger_name": passenger_name,
+                "passenger_email": row["email"],
+            }
+        )
+        bookings.append(booking)
+
+    checkin_rows = db.session.execute(
+        text(
+            """
+            SELECT checkins.id, checkins.booking_id, checkins.passenger_id,
+                   checkins.seat_number, checkins.status, bookings.booking_reference,
+                   users.first_name, users.last_name, users.email
+            FROM checkins
+            LEFT JOIN bookings ON CAST(bookings.id AS TEXT) = checkins.booking_id
+            LEFT JOIN users ON users.id = CAST(checkins.passenger_id AS INTEGER)
+            WHERE (:user_id IS NULL OR checkins.passenger_id = :user_id)
+            ORDER BY checkins.id DESC
+            """
+        ),
+        {"user_id": user_id},
+    ).mappings()
+    checkins = []
+    for row in checkin_rows:
+        checkin = {
+            "id": row["id"],
+            "booking_id": row["booking_id"],
+            "seat_number": row["seat_number"],
+            "status": row["status"],
+            "booking_reference": row["booking_reference"],
+        }
+        passenger_name = " ".join(
+            part for part in (row["first_name"], row["last_name"]) if part
+        ).strip() or f"Account {row['passenger_id']}"
+        checkin.update(
+            {
+                "passenger_id": row["passenger_id"],
+                "passenger_name": passenger_name,
+                "passenger_email": row["email"],
+            }
+        )
+        checkins.append(checkin)
+
+    return jsonify({"bookings": bookings, "checkins": checkins}), 200
 
 @app.get("/<int:checkin_id>")
 @jwt_filter
@@ -102,7 +269,9 @@ def get_checkin(checkin_id: int):
     if role == "PASSENGER" and checkin.passenger_id != user_id:
         return jsonify({"error": "Forbidden"}), 403
 
-    return jsonify({"checkin": checkin.to_dict()}), 200
+    return jsonify(
+        {"checkin": serialize_checkin(checkin, include_passenger=role != "PASSENGER")}
+    ), 200
 
 @app.post("/")
 @jwt_filter
@@ -120,10 +289,13 @@ def create_checkin():
     if not isinstance(booking_id, str) or not isinstance(passenger_id, str):
         return jsonify({"error": "booking_id and passenger_id are required"}), 400
 
-    booking_id = booking_id.strip()
-    passenger_id = passenger_id.strip()
-    if not booking_id or not passenger_id:
-        return jsonify({"error": "booking_id and passenger_id are required"}), 400
+    booking_id = normalized_id(booking_id)
+    passenger_id = normalized_id(passenger_id)
+    if booking_id is None or passenger_id is None:
+        return jsonify({"error": "booking_id and passenger_id must be positive whole numbers"}), 400
+    validation_error = validate_booking_owner(booking_id, passenger_id)
+    if validation_error is not None:
+        return validation_error
 
     seat_number = payload.get("seat_number")
     if seat_number is not None and not isinstance(seat_number, str):
@@ -168,19 +340,23 @@ def update_checkin(checkin_id: int):
         booking_id = payload["booking_id"]
         if not isinstance(booking_id, str):
             return jsonify({"error": "booking_id must be a string"}), 400
-        booking_id = booking_id.strip()
-        if not booking_id:
-            return jsonify({"error": "booking_id cannot be empty"}), 400
+        booking_id = normalized_id(booking_id)
+        if booking_id is None:
+            return jsonify({"error": "booking_id must be a positive whole number"}), 400
         checkin.booking_id = booking_id
 
     if "passenger_id" in payload:
         passenger_id = payload["passenger_id"]
         if not isinstance(passenger_id, str):
             return jsonify({"error": "passenger_id must be a string"}), 400
-        passenger_id = passenger_id.strip()
-        if not passenger_id:
-            return jsonify({"error": "passenger_id cannot be empty"}), 400
+        passenger_id = normalized_id(passenger_id)
+        if passenger_id is None:
+            return jsonify({"error": "passenger_id must be a positive whole number"}), 400
         checkin.passenger_id = passenger_id
+
+    validation_error = validate_booking_owner(checkin.booking_id, checkin.passenger_id)
+    if validation_error is not None:
+        return validation_error
 
     if "seat_number" in payload:
         seat_number = payload["seat_number"]

@@ -24,10 +24,10 @@
                 <div class="table-wrap">
                     <table class="user-list">
                         <thead>
-                            <tr><th>Name</th><th>Email</th><th>Role</th><th>Actions</th></tr>
+                            <tr><th>Name</th><th>Email</th><th>Role</th><th>Airline</th><th>Actions</th></tr>
                         </thead>
                         <tbody id="user-list">
-                            <tr><td colspan="4">Loading users...</td></tr>
+                            <tr><td colspan="5">Loading users...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -47,12 +47,26 @@
                     <label for="email">Email address</label>
                     <input id="email" name="email" type="email" autocomplete="email" required>
 
+                    {% if is_admin %}
+                    <label for="role">Role</label>
+                    <select id="role" name="role" required>
+                        <option value="PASSENGER">Passenger</option>
+                        <option value="AIRLINE_STAFF">Airline staff</option>
+                        <option value="PILOT">Pilot</option>
+                        <option value="CHECK_IN_AGENT">Check-in agent</option>
+                    </select>
+
+                    <label for="airline-id">Airline assignment</label>
+                    <select id="airline-id" name="airline_id">
+                        <option value="">No airline assignment</option>
+                    </select>
+                    {% endif %}
+
                     <label for="password">New password <span>Optional</span></label>
                     <input id="password" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="Leave blank to keep your password">
                 </div>
                 <div class="form-actions">
                     <button class="button button-dark" type="submit">Save changes</button>
-                    {% if is_admin %}<button class="button button-danger" id="cancel-edit" type="button">Back to users</button>{% endif %}
                     <button class="button button-danger" id="delete-account" type="button">{% if is_admin %}Delete user{% else %}Delete account{% endif %}</button>
                 </div>
             </form>

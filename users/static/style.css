@@ -34,15 +34,16 @@ h1 span { color: var(--coral); }
 .account-card > label { display: block; font-size: .83rem; font-weight: 700; margin-bottom: .45rem; }
 .user-directory { background: var(--panel); border: 1px solid var(--line); margin-top: 2rem; padding: 1.2rem; }
 .table-wrap { overflow-x: auto; }
-.user-list { border-collapse: collapse; min-width: 520px; text-align: left; width: 100%; }
-.user-list th, .user-list td { border-bottom: 1px solid var(--line); padding: .8rem .7rem; }
+.user-list { border-collapse: collapse; min-width: 720px; text-align: left; width: 100%; }
+.user-list th, .user-list td { padding: .8rem .7rem; }
+.user-list th { border-bottom: 1px solid var(--line); }
 .user-list th { color: var(--muted); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
-.user-list tr:last-child td { border-bottom: 0; }
+.user-list td { border-bottom: 0; }
 .button-small { padding: .5rem .7rem; }
 .form-grid { display: grid; gap: .7rem 1rem; grid-template-columns: 1fr 2fr; }
 .form-grid label { align-self: center; font-size: .83rem; font-weight: 700; }
 .form-grid label span { color: var(--muted); font-size: .73rem; font-weight: 400; margin-left: .3rem; }
-input { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; color: var(--ink); padding: .72rem .8rem; width: 100%; }
+input, select { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; color: var(--ink); height: 2.7rem; min-height: 2.7rem; padding: .72rem .8rem; width: 100%; }
 input:focus { border-color: var(--mint-deep); outline: 2px solid #c9e5d566; }
 .notice { color: var(--mint-deep); min-height: 2.4rem; padding-top: 1.2rem; }
 .notice.error { color: #b84b3d; }

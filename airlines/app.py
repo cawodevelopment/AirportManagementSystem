@@ -4,7 +4,7 @@ from datetime import datetime
 from flask import Flask, jsonify, redirect, render_template, request
 from flask_jwt_extended import JWTManager, get_jwt, verify_jwt_in_request
 from flask_jwt_extended.exceptions import JWTExtendedException
-from sqlalchemy import DateTime, String, create_engine, event, func
+from sqlalchemy import DateTime, String, create_engine, event, func, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from jwt_filter import jwt_filter
@@ -257,8 +257,17 @@ def delete_airline(airline_id: int):
         if airline is None:
             return jsonify(error="Airline not found"), 404
 
+        session.execute(
+            text("DELETE FROM airline_assignments WHERE airline_id = :airline_id"),
+            {"airline_id": airline_id},
+        )
         session.delete(airline)
-        session.commit()
+
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            return jsonify(error="Airline cannot be deleted while it has aircraft or flights"), 409
 
         return "", 204
 

@@ -6,7 +6,7 @@
     <title>Bookings</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body data-admin="{{ 'true' if is_admin else 'false' }}">
 <div class="page-shell">
     <header class="topbar">
         <a class="brand" href="/">Bookings</a>
@@ -20,6 +20,7 @@
 
     <main class="workspace">
         <div id="message" class="message" role="status" aria-live="polite"></div>
+        {% if not is_admin %}
         <section class="panel">
             <div class="panel-heading">
                 <div>
@@ -31,26 +32,24 @@
                     <label for="passengers">Passengers
                         <input id="passengers" name="passengers" type="number" min="1" step="1" value="1" required>
                     </label>
-                    <label for="total-price">Total price
-                        <input id="total-price" name="total_price" type="number" min="0" step="0.01" required>
-                    </label>
-                    <label class="flight-field" for="flight-select">Flights
-                        <select id="flight-select" name="flight_ids" multiple required disabled></select>
-                        <span class="field-help">Selected flights apply to all passengers in the booking.</span>
+                    <label class="flight-field" for="flight-select">Flight
+                        <select id="flight-select" name="flight_ids" required disabled></select>
+                        <span class="field-help">Choose one flight for this booking.</span>
                     </label>
                 </div>
+                <p class="field-help">Ticket price is £100.00 per passenger; the server calculates the total.</p>
                 <p id="flight-note" class="flight-note muted" role="status">Loading available flights...</p>
                 <div class="form-actions">
                     <button id="submit-booking" type="submit" disabled>Place booking</button>
                 </div>
             </form>
         </section>
+        {% endif %}
 
         <section class="panel">
             <div class="toolbar">
                 <div>
-                    <h2>Your bookings <span id="booking-count" class="count">0</span></h2>
-                    <p class="muted">Only your bookings are shown here.</p>
+                    <h2>{{ 'All bookings' if is_admin else 'Your bookings' }} <span id="booking-count" class="count">0</span></h2>
                 </div>
                 <button id="refresh" class="secondary" type="button">Refresh</button>
             </div>

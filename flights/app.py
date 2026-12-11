@@ -27,6 +27,46 @@ app.config.update(
 db.init_app(app)
 JWTManager(app)
 
+def lock_aircraft(aircraft_id):
+    if db.engine.dialect.name == "sqlite":
+        db.session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    else:
+        db.session.execute(
+            text("SELECT id FROM aircrafts WHERE id = :aircraft_id FOR UPDATE"),
+            {"aircraft_id": aircraft_id},
+        ).first()
+
+def flight_seats_left(flight):
+    booked_passengers = db.session.execute(
+        text(
+            """
+            SELECT COUNT(passenger_flights.id)
+            FROM passenger_flights
+            JOIN booking_passengers
+              ON booking_passengers.id = passenger_flights.passenger_id
+            JOIN bookings ON bookings.id = booking_passengers.booking_id
+            WHERE passenger_flights.flight_id = :flight_id
+              AND bookings.status <> 'CANCELLED'
+            """
+        ),
+        {"flight_id": flight.id},
+    ).scalar_one()
+    return max(0, flight.aircraft.passenger_capacity - booked_passengers)
+
+def flight_with_details(flight, role, current_user_id=None):
+    result = flight.to_dict()
+    if role == "PILOT":
+        result["assigned_to_current_pilot"] = (
+            flight.user_id is not None
+            and current_user_id is not None
+            and str(flight.user_id) == str(current_user_id)
+        )
+    if role in ("PILOT", "PASSENGER"):
+        result.pop("user_id", None)
+    result["aircraft"] = flight.aircraft.to_dict()
+    result["seats_left"] = flight_seats_left(flight)
+    return result
+
 with app.app_context():
     if db.engine.dialect.name == "sqlite":
         @event.listens_for(db.engine, "connect")
@@ -44,6 +84,7 @@ def get_flights():
     if role not in ("ADMIN", "AIRLINE_STAFF", "PILOT", "CHECK_IN_AGENT", "PASSENGER"):
         return jsonify(error="Your role cannot view flights"), 403
 
+    current_user_id = get_jwt_identity() if role == "PILOT" else None
     query = Flight.query.options(joinedload(Flight.aircraft))
     status = request.args.get("status")
     if status:
@@ -53,14 +94,16 @@ def get_flights():
 
     flights = query.order_by(Flight.departure_time, Flight.id).all()
     if request.accept_mimetypes.best_match(["application/json", "text/html"]) == "application/json":
-        results = []
-        for flight in flights:
-            item = flight.to_dict()
-            item["seats_left"] = flight.aircraft.passenger_capacity
-            results.append(item)
-        return jsonify(results), 200
+        return jsonify(
+            [flight_with_details(flight, role, current_user_id) for flight in flights]
+        ), 200
 
-    return render_template("index.html", can_modify=role in ("ADMIN", "AIRLINE_STAFF"), flights_url=url_for("get_flights"))
+    return render_template(
+        "index.html",
+        can_modify=role in ("ADMIN", "AIRLINE_STAFF"),
+        role=role,
+        flights_url=url_for("get_flights"),
+    )
 
 @app.get("/<int:flight_id>")
 @jwt_filter
@@ -73,10 +116,8 @@ def get_flight(flight_id):
     if flight is None:
         return jsonify(error="Flight not found"), 404
 
-    result = flight.to_dict()
-    result["aircraft"] = flight.aircraft.to_dict()
-    result["seats_left"] = flight.aircraft.passenger_capacity
-    return jsonify(result), 200
+    current_user_id = get_jwt_identity() if role == "PILOT" else None
+    return jsonify(flight_with_details(flight, role, current_user_id)), 200
 
 @app.post("/")
 @jwt_filter
@@ -107,7 +148,7 @@ def create_flight():
         except (TypeError, ValueError):
             return jsonify(error="Invalid user identity"), 401
         
-        airline_id = db.session.execute(text("SELECT airline_id FROM airline_staff WHERE user_id = :user_id"), {"user_id": user_id}).scalar()
+        airline_id = db.session.execute(text("SELECT airline_id FROM airline_assignments WHERE user_id = :user_id"), {"user_id": user_id}).scalar()
         if airline_id is None:
             return jsonify(error="Your account is not linked to an airline"), 403
         if "airline_id" in data and data["airline_id"] != airline_id:
@@ -119,6 +160,7 @@ def create_flight():
     aircraft_id = data["aircraft_id"]
     if type(aircraft_id) is not int or aircraft_id < 1:
         return jsonify(error="aircraft_id must be a positive whole number"), 400
+    lock_aircraft(aircraft_id)
     aircraft = db.session.get(Aircraft, aircraft_id)
     if aircraft is None:
         return jsonify(error="Aircraft not found"), 404
@@ -230,7 +272,7 @@ def update_flight(flight_id):
             user_id = int(get_jwt_identity())
         except (TypeError, ValueError):
             return jsonify(error="Invalid user identity"), 401
-        airline_id = db.session.execute(text("SELECT airline_id FROM airline_staff WHERE user_id = :user_id"), {"user_id": user_id}).scalar()
+        airline_id = db.session.execute(text("SELECT airline_id FROM airline_assignments WHERE user_id = :user_id"), {"user_id": user_id}).scalar()
         if airline_id != flight.airline_id:
             return jsonify(error="You can only edit flights for your own airline"), 403
 
@@ -241,7 +283,7 @@ def update_flight(flight_id):
     if not data:
         return jsonify(error="Send valid flight fields to update"), 400
     for field in data:
-        if field not in ("aircraft_id", "flight_number", "departure_airport", "arrival_airport", "departure_time", "arrival_time", "departure_gate", "arrival_gate", "user_id", "status",):
+        if field not in ("flight_number", "departure_airport", "arrival_airport", "departure_time", "arrival_time", "departure_gate", "arrival_gate", "user_id", "status",):
             return jsonify(error="Send valid flight fields to update"), 400
 
     if flight.status in ("arrived", "cancelled"):
@@ -303,19 +345,7 @@ def update_flight(flight_id):
                 return jsonify(error="Only a pilot can be assigned to a flight"), 400
         changes["user_id"] = pilot_id
 
-    aircraft_id = data.get("aircraft_id", flight.aircraft_id)
-    if type(aircraft_id) is not int or aircraft_id < 1:
-        return jsonify(error="aircraft_id must be a positive whole number"), 400
-    if aircraft_id != flight.aircraft_id:
-        aircraft = db.session.get(Aircraft, aircraft_id)
-        if aircraft is None:
-            return jsonify(error="Aircraft not found"), 404
-        if aircraft.airline_id != flight.airline_id:
-            return jsonify(error="Aircraft and flight must use the same airline"), 400
-        if aircraft.status != "active":
-            return jsonify(error="Aircraft is not active"), 409
-        changes["aircraft_id"] = aircraft_id
-
+    aircraft_id = flight.aircraft_id
     departure_airport = changes.get("departure_airport", flight.departure_airport)
     arrival_airport = changes.get("arrival_airport", flight.arrival_airport)
     departure_time = changes.get("departure_time", flight.departure_time)
@@ -332,7 +362,7 @@ def update_flight(flight_id):
     if "departure_time" in changes and departure_time <= datetime.now(timezone.utc):
         return jsonify(error="departure_time must be in the future"), 400
 
-    if "aircraft_id" in changes or "departure_time" in changes or "arrival_time" in changes:
+    if "departure_time" in changes or "arrival_time" in changes:
         aircraft_busy = Flight.query.filter(Flight.aircraft_id == aircraft_id, Flight.id != flight.id, Flight.status != "cancelled", Flight.departure_time < arrival_time, Flight.arrival_time > departure_time).first()
         if aircraft_busy is not None:
             return jsonify(error="Aircraft is already scheduled for that time"), 409
@@ -395,7 +425,7 @@ def cancel_flight(flight_id):
             user_id = int(get_jwt_identity())
         except (TypeError, ValueError):
             return jsonify(error="Invalid user identity"), 401
-        airline_id = db.session.execute(text("SELECT airline_id FROM airline_staff WHERE user_id = :user_id"), {"user_id": user_id}).scalar()
+        airline_id = db.session.execute(text("SELECT airline_id FROM airline_assignments WHERE user_id = :user_id"), {"user_id": user_id}).scalar()
         if airline_id != flight.airline_id:
             return jsonify(error="You can only cancel flights for your own airline"), 403
 
@@ -404,6 +434,22 @@ def cancel_flight(flight_id):
     if flight.status not in ("scheduled", "delayed"):
         return jsonify(error="Only scheduled or delayed flights can be cancelled"), 409
 
+    db.session.execute(
+        text(
+            """
+            UPDATE checkins
+            SET status = 'CANCELLED'
+            WHERE booking_id IN (
+                SELECT CAST(booking_passengers.booking_id AS TEXT)
+                FROM booking_passengers
+                JOIN passenger_flights
+                  ON passenger_flights.passenger_id = booking_passengers.id
+                WHERE passenger_flights.flight_id = :flight_id
+            )
+            """
+        ),
+        {"flight_id": flight.id},
+    )
     db.session.execute(
         text(
             """

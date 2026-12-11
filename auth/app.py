@@ -1,6 +1,6 @@
 import os
 import bcrypt
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask import Flask, jsonify, redirect, render_template, request, url_for
 from flask_jwt_extended import JWTManager, create_access_token, set_access_cookies
 from sqlalchemy import String, create_engine, event, func, select
@@ -54,16 +54,18 @@ def set_user_cookie(response, user):
     set_access_cookies(response, token)
     return response
 
-
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_prefix=1, x_proto=1)
 
 app.config.update(
     JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY"),
+    JWT_ACCESS_TOKEN_EXPIRES=timedelta(
+        minutes=int(os.getenv("JWT_ACCESS_TOKEN_EXPIRES_MINUTES", "60"))
+    ),
     JWT_TOKEN_LOCATION=["cookies"],
-    JWT_COOKIE_SECURE=os.getenv("JWT_COOKIE_SECURE", "false").lower() == "true",
-    JWT_COOKIE_SAMESITE=os.getenv("JWT_COOKIE_SAMESITE", "Lax"),
-    JWT_COOKIE_CSRF_PROTECT=os.getenv("JWT_COOKIE_CSRF_PROTECT", "true").lower() == "true",
+    JWT_COOKIE_SECURE=False,
+    JWT_COOKIE_SAMESITE="Lax",
+    JWT_COOKIE_CSRF_PROTECT=True
 )
 
 JWTManager(app)

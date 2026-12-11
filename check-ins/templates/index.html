@@ -23,11 +23,14 @@
         <section class="panel">
             <h2>Register check-in</h2>
             <form id="create-form" class="form-grid">
-                <label for="booking-id">Booking ID
-                    <input id="booking-id" name="booking_id" maxlength="64" required>
+                <label for="booking-id">Booking
+                    <select id="booking-id" name="booking_id" required disabled>
+                        <option value="">Loading bookings...</option>
+                    </select>
                 </label>
-                <label for="passenger-id">Passenger ID
-                    <input id="passenger-id" name="passenger_id" maxlength="64" required>
+                <label for="passenger-label">Passenger account
+                    <input id="passenger-label" type="text" readonly placeholder="Select a booking">
+                    <input id="passenger-id" name="passenger_id" type="hidden">
                 </label>
                 <label for="seat-number">Seat number
                     <input id="seat-number" name="seat_number" maxlength="16">
@@ -56,8 +59,8 @@
                 <table>
                     <thead>
                         <tr>
-                            <th scope="col">Booking ID</th>
-                            <th scope="col">Passenger ID</th>
+                            <th scope="col">Booking</th>
+                            {% if can_modify %}<th scope="col">Passenger</th>{% endif %}
                             <th scope="col">Seat</th>
                             <th scope="col">Baggage</th>
                             <th scope="col">Status</th>
@@ -66,7 +69,7 @@
                         </tr>
                     </thead>
                     <tbody id="checkin-list">
-                        <tr><td colspan="{{ 7 if can_modify else 6 }}" class="muted">Loading check-ins...</td></tr>
+                        <tr><td colspan="{{ 7 if can_modify else 5 }}" class="muted">Loading check-ins...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -85,11 +88,14 @@
             <button id="close-edit" class="icon-button" type="button" aria-label="Close dialog">×</button>
         </div>
         <input id="edit-id" type="hidden">
-        <label for="edit-booking-id">Booking ID
-            <input id="edit-booking-id" name="booking_id" maxlength="64" required>
+        <label for="edit-booking-id">Booking
+            <select id="edit-booking-id" name="booking_id" required disabled>
+                <option value="">Loading bookings...</option>
+            </select>
         </label>
-        <label for="edit-passenger-id">Passenger ID
-            <input id="edit-passenger-id" name="passenger_id" maxlength="64" required>
+        <label for="edit-passenger-label">Passenger account
+            <input id="edit-passenger-label" type="text" readonly placeholder="Select a booking">
+            <input id="edit-passenger-id" name="passenger_id" type="hidden">
         </label>
         <label for="edit-seat-number">Seat number
             <input id="edit-seat-number" name="seat_number" maxlength="16">

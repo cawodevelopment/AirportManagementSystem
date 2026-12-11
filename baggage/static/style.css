@@ -100,6 +100,7 @@ input, select {
     border: 1px solid var(--line);
     border-radius: 3px;
     color: var(--ink);
+    height: 2.7rem;
     min-height: 2.7rem;
     padding: .65rem .75rem;
     width: 100%;
@@ -135,10 +136,11 @@ button.danger:hover { background: #d95f4c; }
 
 .toolbar h2 { margin: 0 0 .3rem; }
 .toolbar p { margin: 0; }
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; padding-bottom: .45rem; }
 table { border-collapse: collapse; text-align: left; width: 100%; }
 th, td { border-bottom: 1px solid var(--line); padding: .7rem .55rem; vertical-align: middle; }
 th { color: var(--muted); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
+td { border-bottom: 0; padding-bottom: .9rem; }
 
 .status {
     background: #eef5ed;
@@ -151,8 +153,9 @@ th { color: var(--muted); font-size: .75rem; letter-spacing: .08em; text-transfo
 }
 
 .status-flagged { background: #fff0ef; color: #b84b3d; }
-.actions { display: flex; flex-wrap: wrap; gap: .4rem; }
-.actions button { min-height: 2rem; padding: .3rem .55rem; }
+.actions { align-items: center; display: flex; flex-wrap: nowrap; gap: .5rem; }
+.actions button { flex: 0 0 auto; min-height: 2rem; padding: .3rem .55rem; white-space: nowrap; }
+.status { vertical-align: middle; }
 
 .message {
     background: #eef5ed;

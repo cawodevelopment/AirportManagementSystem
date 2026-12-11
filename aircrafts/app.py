@@ -1,5 +1,6 @@
 import os
 import re
+from datetime import datetime, timezone
 from flask import Flask, jsonify, render_template, request, url_for
 from flask_jwt_extended import JWTManager, get_jwt, get_jwt_identity
 from sqlalchemy import event, text
@@ -25,6 +26,38 @@ app.config.update(
 db.init_app(app)
 JWTManager(app)
 
+def lock_aircraft_flights(aircraft_id):
+    if db.engine.dialect.name == "sqlite":
+        db.session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    else:
+        db.session.execute(
+            text("SELECT id FROM aircrafts WHERE id = :aircraft_id FOR UPDATE"),
+            {"aircraft_id": aircraft_id},
+        ).first()
+        db.session.execute(
+            text("SELECT id FROM flights WHERE aircraft_id = :aircraft_id FOR UPDATE"),
+            {"aircraft_id": aircraft_id},
+        ).all()
+
+def has_active_or_future_flights(aircraft_id):
+    flights = db.session.execute(
+        text("SELECT status, departure_time FROM flights WHERE aircraft_id = :aircraft_id"),
+        {"aircraft_id": aircraft_id},
+    ).all()
+    now = datetime.now(timezone.utc)
+    for flight in flights:
+        status = flight.status
+        if status in ("cancelled", "arrived"):
+            continue
+        departure_time = flight.departure_time
+        if isinstance(departure_time, str):
+            departure_time = datetime.fromisoformat(departure_time.replace("Z", "+00:00"))
+        if departure_time.tzinfo is None:
+            departure_time = departure_time.replace(tzinfo=timezone.utc)
+        if status in ("scheduled", "delayed", "boarding", "departed") or departure_time > now:
+            return True
+    return False
+
 with app.app_context():
     if db.engine.dialect.name == "sqlite":
         @event.listens_for(db.engine, "connect")
@@ -48,7 +81,25 @@ def get_aircrafts():
     if response_type == "application/json":
         return jsonify([aircraft.to_dict() for aircraft in aircrafts]), 200
 
-    return render_template("aircraft.html", aircrafts=aircrafts, can_modify=role in ("ADMIN", "AIRLINE_STAFF"), aircraft_url=url_for("get_aircrafts"),)
+    airline_id = None
+    if role == "AIRLINE_STAFF":
+        try:
+            user_id = int(get_jwt_identity())
+        except (TypeError, ValueError):
+            return jsonify(error="Invalid user identity"), 401
+        airline_id = db.session.execute(
+            text("SELECT airline_id FROM airline_assignments WHERE user_id = :user_id"),
+            {"user_id": user_id},
+        ).scalar()
+
+    return render_template(
+        "aircraft.html",
+        aircrafts=aircrafts,
+        can_modify=role in ("ADMIN", "AIRLINE_STAFF"),
+        is_admin=role == "ADMIN",
+        airline_id=airline_id,
+        aircraft_url=url_for("get_aircrafts"),
+    )
 
 @app.get("/<int:aircraft_id>")
 @jwt_filter
@@ -107,7 +158,7 @@ def create_aircraft():
         except (TypeError, ValueError):
             return jsonify(error="Invalid user identity"), 401
 
-        airline_id = db.session.execute(text("SELECT airline_id FROM airline_staff WHERE user_id = :user_id"), {"user_id": user_id}).scalar()
+        airline_id = db.session.execute(text("SELECT airline_id FROM airline_assignments WHERE user_id = :user_id"), {"user_id": user_id}).scalar()
 
         if airline_id is None:
             return jsonify(error="Your account is not linked to an airline"), 403
@@ -148,9 +199,6 @@ def update_aircraft(aircraft_id):
     if aircraft is None:
         return jsonify(error="Aircraft not found"), 404
 
-    if aircraft.status == "retired":
-        return jsonify(error="A retired aircraft cannot be edited"), 409
-
     if role == "AIRLINE_STAFF":
         try:
             user_id = int(get_jwt_identity())
@@ -158,11 +206,14 @@ def update_aircraft(aircraft_id):
             return jsonify(error="Invalid user identity"), 401
 
         airline_id = db.session.execute(
-            text("SELECT airline_id FROM airline_staff WHERE user_id = :user_id"),
+            text("SELECT airline_id FROM airline_assignments WHERE user_id = :user_id"),
             {"user_id": user_id},
         ).scalar()
         if airline_id != aircraft.airline_id:
             return jsonify(error="You can only edit aircraft for your own airline"), 403
+
+    if aircraft.status == "retired":
+        return jsonify(error="A retired aircraft cannot be edited"), 409
 
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -171,7 +222,12 @@ def update_aircraft(aircraft_id):
     allowed_fields = {"registration_number", "manufacturer", "model", "passenger_capacity", "status"}
     if not data or set(data) - allowed_fields:
         return jsonify(error="Send valid aircraft fields to update"), 400
-
+    if "passenger_capacity" in data:
+        capacity = data["passenger_capacity"]
+        if type(capacity) is not int or capacity < 1:
+            return jsonify(error="passenger_capacity must be a positive whole number"), 400
+    if "status" in data and data["status"] not in ("active", "maintenance"):
+        return jsonify(error="status must be active or maintenance"), 400
     if "registration_number" in data:
         registration_number = data["registration_number"]
         if not isinstance(registration_number, str):
@@ -192,16 +248,35 @@ def update_aircraft(aircraft_id):
                 return jsonify(error=f"{field} must be at most 50 characters"), 400
             setattr(aircraft, field, value.strip())
 
+    if "passenger_capacity" in data or data.get("status") == "maintenance":
+        lock_aircraft_flights(aircraft.id)
+
     if "passenger_capacity" in data:
-        capacity = data["passenger_capacity"]
-        if type(capacity) is not int or capacity < 1:
-            return jsonify(error="passenger_capacity must be a positive whole number"), 400
+        overbooked_flight = db.session.execute(
+            text(
+                """
+                SELECT flights.id
+                FROM flights
+                JOIN passenger_flights ON passenger_flights.flight_id = flights.id
+                JOIN booking_passengers ON booking_passengers.id = passenger_flights.passenger_id
+                JOIN bookings ON bookings.id = booking_passengers.booking_id
+                WHERE flights.aircraft_id = :aircraft_id
+                  AND bookings.status <> 'CANCELLED'
+                GROUP BY flights.id
+                HAVING COUNT(passenger_flights.id) > :capacity
+                LIMIT 1
+                """
+            ),
+            {"aircraft_id": aircraft.id, "capacity": capacity},
+        ).first()
+        if overbooked_flight is not None:
+            return jsonify(error="Capacity cannot be reduced below passengers already booked on a flight"), 409
         aircraft.passenger_capacity = capacity
 
     if "status" in data:
         status = data["status"]
-        if status not in ("active", "maintenance"):
-            return jsonify(error="status must be active or maintenance"), 400
+        if status == "maintenance" and has_active_or_future_flights(aircraft.id):
+            return jsonify(error="Aircraft cannot enter maintenance while it has active or future flights"), 409
         aircraft.status = status
 
     try:
@@ -229,17 +304,21 @@ def delete_aircraft(aircraft_id):
         except (TypeError, ValueError):
             return jsonify(error="Invalid user identity"), 401
 
-        airline_id = db.session.execute(text("SELECT airline_id FROM airline_staff WHERE user_id = :user_id"), {"user_id": user_id},).scalar()
+        airline_id = db.session.execute(text("SELECT airline_id FROM airline_assignments WHERE user_id = :user_id"), {"user_id": user_id},).scalar()
 
         if airline_id != aircraft.airline_id:
             return jsonify(error="You can only delete aircraft for your own airline"), 403
 
-    db.session.delete(aircraft)
+    lock_aircraft_flights(aircraft.id)
+    if has_active_or_future_flights(aircraft.id):
+        return jsonify(error="Aircraft cannot be retired while it has active or future flights"), 409
+
+    aircraft.status = "retired"
     try:
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        return jsonify(error="Aircraft cannot be deleted while it has flights"), 409
+        return jsonify(error="Could not retire aircraft"), 409
 
     return "", 204
 

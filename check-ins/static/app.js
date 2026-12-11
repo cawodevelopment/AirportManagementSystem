@@ -4,6 +4,9 @@ const list = document.querySelector("#checkin-list");
 const message = document.querySelector("#message");
 const editDialog = document.querySelector("#edit-dialog");
 let checkins = [];
+let bookingOptions = [];
+let bookingsById = new Map();
+let passengersById = new Map();
 
 function showMessage(text, isError = false) {
     message.textContent = text;
@@ -19,7 +22,7 @@ async function requestJson(url, options = {}) {
     const method = (options.method || "GET").toUpperCase();
     const headers = new Headers(options.headers || {});
     if (options.body) headers.set("Content-Type", "application/json");
-    if (["POST", "PUT"].includes(method)) {
+    if (["POST", "PUT", "DELETE"].includes(method)) {
         headers.set("X-CSRF-TOKEN", csrfToken());
     }
 
@@ -62,15 +65,23 @@ function renderCheckins(records) {
     if (!records.length) {
         const row = document.createElement("tr");
         const cell = addCell(row, "No check-ins found.", "muted");
-        cell.colSpan = canModify ? 7 : 6;
+        cell.colSpan = canModify ? 7 : 5;
         list.append(row);
         return;
     }
 
     records.forEach((item) => {
         const row = document.createElement("tr");
-        addCell(row, item.booking_id);
-        addCell(row, item.passenger_id);
+        const booking = bookingsById.get(String(item.booking_id));
+        addCell(row, booking
+            ? `${booking.booking_reference} (Booking ${item.booking_id})`
+            : `Booking ${item.booking_id}`);
+        if (canModify) {
+            const passenger = passengersById.get(String(item.passenger_id));
+            addCell(row, passenger
+                ? `${passenger.name} (Account ${item.passenger_id})`
+                : `Account ${item.passenger_id}`);
+        }
         addCell(row, item.seat_number || "—");
         addCell(row, String(item.baggage_count));
         addCell(row, item.status.replaceAll("_", " "), `status status-${item.status.toLowerCase()}`);
@@ -97,6 +108,62 @@ function renderCheckins(records) {
     });
 }
 
+function populateBookingSelect(select, disableCancelled) {
+    select.replaceChildren(new Option("Select a booking", ""));
+    for (const booking of bookingOptions) {
+        const passengerLabel = `${booking.passenger_name} (Account ${booking.user_id})`;
+        const option = new Option(
+            `${booking.booking_reference} (Booking ${booking.id}) — ${passengerLabel}`,
+            String(booking.id),
+        );
+        option.disabled = disableCancelled && booking.status === "CANCELLED";
+        select.add(option);
+    }
+    select.disabled = !bookingOptions.some(booking => !disableCancelled || booking.status !== "CANCELLED");
+}
+
+function syncPassenger(bookingSelect, passengerIdInput, passengerLabelInput) {
+    const booking = bookingsById.get(String(bookingSelect.value));
+    if (!booking) {
+        passengerIdInput.value = "";
+        passengerLabelInput.value = "";
+        return;
+    }
+    passengerIdInput.value = String(booking.user_id);
+    passengerLabelInput.value = `${booking.passenger_name} (Account ${booking.user_id})`;
+}
+
+async function loadReferenceOptions() {
+    const result = await requestJson(`${api}/options`);
+    if (!Array.isArray(result.bookings) || !Array.isArray(result.checkins)) {
+        throw new Error("The booking and check-in reference response was invalid.");
+    }
+    bookingOptions = result.bookings;
+    bookingsById = new Map(bookingOptions.map(booking => [String(booking.id), booking]));
+    passengersById = new Map();
+    if (canModify) {
+        passengersById = new Map(bookingOptions.map(booking => [
+            String(booking.user_id),
+            { name: booking.passenger_name, email: booking.passenger_email },
+        ]));
+        for (const checkin of result.checkins) {
+            passengersById.set(String(checkin.passenger_id), {
+                name: checkin.passenger_name,
+                email: checkin.passenger_email,
+            });
+        }
+    }
+
+    const createBookingSelect = document.querySelector("#booking-id");
+    const editBookingSelect = document.querySelector("#edit-booking-id");
+    if (createBookingSelect) {
+        populateBookingSelect(createBookingSelect, true);
+        document.querySelector("#create-form button[type='submit']").disabled =
+            !bookingOptions.some(booking => booking.status !== "CANCELLED");
+    }
+    if (editBookingSelect) populateBookingSelect(editBookingSelect, false);
+}
+
 async function loadCheckins(successMessage = "") {
     const bookingId = document.querySelector("#booking-filter").value.trim();
     const endpoint = bookingId
@@ -105,7 +172,7 @@ async function loadCheckins(successMessage = "") {
 
     const row = document.createElement("tr");
     const cell = addCell(row, "Loading check-ins...", "muted");
-    cell.colSpan = canModify ? 7 : 6;
+    cell.colSpan = canModify ? 7 : 5;
     list.replaceChildren(row);
     try {
         const response = await requestJson(endpoint);
@@ -117,7 +184,7 @@ async function loadCheckins(successMessage = "") {
     } catch (error) {
         const errorRow = document.createElement("tr");
         const errorCell = addCell(errorRow, "Unable to load check-ins.", "muted");
-        errorCell.colSpan = canModify ? 7 : 6;
+        errorCell.colSpan = canModify ? 7 : 5;
         list.replaceChildren(errorRow);
         showMessage(error.message, true);
     }
@@ -140,14 +207,30 @@ document.querySelector("#filters").addEventListener("submit", (event) => {
 document.querySelector("#refresh").addEventListener("click", () => loadCheckins());
 
 if (canModify) {
+    document.querySelector("#booking-id").addEventListener("change", () => {
+        syncPassenger(
+            document.querySelector("#booking-id"),
+            document.querySelector("#passenger-id"),
+            document.querySelector("#passenger-label"),
+        );
+    });
+    document.querySelector("#edit-booking-id").addEventListener("change", () => {
+        syncPassenger(
+            document.querySelector("#edit-booking-id"),
+            document.querySelector("#edit-passenger-id"),
+            document.querySelector("#edit-passenger-label"),
+        );
+    });
+
     document.querySelector("#create-form").addEventListener("submit", async (event) => {
         event.preventDefault();
+        const form = event.currentTarget;
         try {
             await requestJson(api, {
                 method: "POST",
-                body: JSON.stringify(formValues(event.currentTarget)),
+                body: JSON.stringify(formValues(form)),
             });
-            event.currentTarget.reset();
+            form.reset();
             await loadCheckins("Check-in registered.");
         } catch (error) {
             showMessage(error.message, true);
@@ -165,14 +248,18 @@ if (canModify) {
                 if (!item) throw new Error("This check-in is no longer available. Refresh and try again.");
                 document.querySelector("#edit-id").value = item.id;
                 document.querySelector("#edit-booking-id").value = item.booking_id;
-                document.querySelector("#edit-passenger-id").value = item.passenger_id;
+                syncPassenger(
+                    document.querySelector("#edit-booking-id"),
+                    document.querySelector("#edit-passenger-id"),
+                    document.querySelector("#edit-passenger-label"),
+                );
                 document.querySelector("#edit-seat-number").value = item.seat_number || "";
                 document.querySelector("#edit-baggage-count").value = item.baggage_count;
                 document.querySelector("#edit-status").value = item.status;
                 editDialog.showModal();
             } else if (cancelButton && window.confirm("Cancel this check-in?")) {
-                await requestJson(`${api}/${encodeURIComponent(cancelButton.dataset.cancelId)}/cancel`, {
-                    method: "PUT",
+                await requestJson(`${api}/${encodeURIComponent(cancelButton.dataset.cancelId)}`, {
+                    method: "DELETE",
                 });
                 await loadCheckins("Check-in cancelled.");
             }
@@ -200,4 +287,16 @@ if (canModify) {
     document.querySelector("#cancel-edit").addEventListener("click", () => editDialog.close());
 }
 
-loadCheckins();
+async function initializeCheckins() {
+    let referenceError = "";
+    try {
+        await loadReferenceOptions();
+    } catch (error) {
+        referenceError = error.message;
+        document.querySelector("#create-form button[type='submit']")?.setAttribute("disabled", "");
+    }
+    await loadCheckins();
+    if (referenceError) showMessage(referenceError, true);
+}
+
+initializeCheckins();

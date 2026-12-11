@@ -8,7 +8,8 @@
 </head>
 <body
     data-api-url="{{ flights_url }}"
-    data-can-modify="{{ 'true' if can_modify else 'false' }}">
+    data-can-modify="{{ 'true' if can_modify else 'false' }}"
+    data-role="{{ role }}">
 <div class="page-shell">
     <header class="topbar">
         <a class="brand" href="/">Flights</a>
@@ -28,14 +29,22 @@
             <label>Flight number
                 <input name="flight_number" maxlength="8" pattern="[A-Za-z0-9]{2,8}" required>
             </label>
-            <label>Airline ID <span class="muted">(required for admins)</span>
-                <input name="airline_id" type="number" min="1">
+            {% if role == "ADMIN" %}
+            <label>Airline
+                <select name="airline_id" required disabled>
+                    <option value="">Loading airlines...</option>
+                </select>
             </label>
-            <label>Aircraft ID
-                <input name="aircraft_id" type="number" min="1" required>
+            {% endif %}
+            <label>Aircraft
+                <select name="aircraft_id" required disabled>
+                    <option value="">Loading aircraft...</option>
+                </select>
             </label>
-            <label>Pilot user ID <span class="muted">(optional)</span>
-                <input name="user_id" type="number" min="1">
+            <label>Pilot <span class="muted">(optional)</span>
+                <select name="user_id" disabled>
+                    <option value="">No pilot assigned</option>
+                </select>
             </label>
             <label>Departure airport
                 <input name="departure_airport" maxlength="3" pattern="[A-Za-z]{3}" placeholder="LHR" required>
@@ -55,7 +64,7 @@
             <label>Arrival gate <span class="muted">(optional)</span>
                 <input name="arrival_gate" maxlength="10">
             </label>
-            <button type="submit">Schedule flight</button>
+            <button id="schedule-flight" type="submit" disabled>Schedule flight</button>
         </form>
     </section>
     {% endif %}
@@ -87,9 +96,17 @@
 <script>
     const api = document.body.dataset.apiUrl;
     const canModify = document.body.dataset.canModify === "true";
+    const role = document.body.dataset.role;
     const columnCount = canModify ? 8 : 7;
     const message = document.querySelector("#message");
     const list = document.querySelector("#flight-list");
+    const form = document.querySelector("#flight-form");
+    const airlineSelect = form?.elements.airline_id;
+    const aircraftSelect = form?.elements.aircraft_id;
+    const pilotSelect = form?.elements.user_id;
+    const scheduleButton = document.querySelector("#schedule-flight");
+    let activeAircraftOptions = [];
+    let referenceError = "";
 
     function showMessage(text, isError = false) {
         message.textContent = text;
@@ -109,6 +126,7 @@
 
     async function requestJson(url, options = {}) {
         const headers = new Headers(options.headers || {});
+        headers.set("Accept", "application/json");
         if (options.body) {
             headers.set("Content-Type", "application/json");
         }
@@ -153,24 +171,94 @@
         return Number.isNaN(date.getTime()) ? escapeHtml(value) : escapeHtml(date.toLocaleString());
     }
 
+    function setOptions(select, placeholder, options, labelForOption) {
+        select.replaceChildren(new Option(placeholder, ""));
+        for (const option of options) {
+            select.add(new Option(labelForOption(option), String(option.id)));
+        }
+        select.disabled = options.length === 0;
+    }
+
+    function updateAircraftOptions() {
+        const selectedAirlineId = airlineSelect?.value;
+        const aircraftOptions = activeAircraftOptions.filter(aircraft =>
+            role !== "ADMIN" || (selectedAirlineId && String(aircraft.airline_id) === selectedAirlineId)
+        );
+        setOptions(
+            aircraftSelect,
+            "Select an aircraft",
+            aircraftOptions,
+            aircraft => `${aircraft.registration_number} — ${aircraft.manufacturer} ${aircraft.model} (ID ${aircraft.id})`
+        );
+        scheduleButton.disabled = aircraftOptions.length === 0;
+    }
+
+    async function loadReferenceOptions() {
+        const [aircrafts, pilotResult, airlineResult, accountResult] = await Promise.all([
+            requestJson("/aircrafts/"),
+            requestJson("/users/api/pilots"),
+            role === "ADMIN" ? requestJson("/airlines/") : Promise.resolve({ airlines: [] }),
+            role === "AIRLINE_STAFF" ? requestJson("/users/me") : Promise.resolve({ user: null }),
+        ]);
+        if (!Array.isArray(aircrafts) || !Array.isArray(pilotResult.pilots)) {
+            throw new Error("The aircraft or pilot list response was invalid.");
+        }
+        if (role === "ADMIN" && !Array.isArray(airlineResult.airlines)) {
+            throw new Error("The airline list response was invalid.");
+        }
+
+        const assignedAirlineId = accountResult.user?.airline_id;
+        if (role === "AIRLINE_STAFF" && !assignedAirlineId) {
+            throw new Error("Your account is not assigned to an airline.");
+        }
+        activeAircraftOptions = aircrafts.filter(aircraft =>
+            aircraft.status === "active" &&
+            (role !== "AIRLINE_STAFF" || aircraft.airline_id === assignedAirlineId)
+        );
+        setOptions(
+            pilotSelect,
+            "No pilot assigned",
+            pilotResult.pilots,
+            pilot => `${pilot.first_name} ${pilot.last_name} (ID ${pilot.id})`
+        );
+        pilotSelect.options[0].value = "";
+        pilotSelect.disabled = false;
+
+        if (role === "ADMIN") {
+            setOptions(
+                airlineSelect,
+                "Select an airline",
+                airlineResult.airlines,
+                airline => `${airline.name} (ID ${airline.id})`
+            );
+        }
+        updateAircraftOptions();
+        if (role === "ADMIN") {
+            airlineSelect.addEventListener("change", updateAircraftOptions);
+        }
+    }
+
     function renderFlights(flights) {
         if (!flights.length) {
             list.innerHTML = `<tr><td colspan="${columnCount}" class="muted">No flights found.</td></tr>`;
             return;
         }
         list.innerHTML = flights.map(flight => {
+            const rowClass = flight.assigned_to_current_pilot ? ' class="current-pilot-flight"' : "";
             const actions = canModify
                 ? `<td>${["scheduled", "delayed"].includes(flight.status)
                     ? `<button class="danger" data-cancel-id="${escapeHtml(flight.id)}" type="button">Cancel</button>`
                     : "—"}</td>`
                 : "";
             return `
-            <tr>
+            <tr${rowClass}>
                 <td>${escapeHtml(flight.flight_number)}<br><span class="muted">ID ${escapeHtml(flight.id)}</span></td>
                 <td>${escapeHtml(flight.departure_airport)} → ${escapeHtml(flight.arrival_airport)}</td>
                 <td>${displayTime(flight.departure_time)}${flight.departure_gate ? `<br>Gate ${escapeHtml(flight.departure_gate)}` : ""}</td>
                 <td>${displayTime(flight.arrival_time)}${flight.arrival_gate ? `<br>Gate ${escapeHtml(flight.arrival_gate)}` : ""}</td>
-                <td>${escapeHtml(flight.aircraft_id)}</td>
+                <td>${flight.aircraft
+                    ? `${escapeHtml(flight.aircraft.registration_number)} — ${escapeHtml(flight.aircraft.manufacturer)} ${escapeHtml(flight.aircraft.model)} (ID ${escapeHtml(flight.aircraft.id)})`
+                    : `Aircraft ID ${escapeHtml(flight.aircraft_id)}`}</td>
                 <td>${escapeHtml(flight.status)}</td>
                 <td>${flight.seats_left === undefined ? "—" : escapeHtml(flight.seats_left)}</td>
                 ${actions}
@@ -186,7 +274,7 @@
             if (status) query.set("status", status);
             const result = await requestJson(`${api}?${query}`);
             renderFlights(result);
-            showMessage(successMessage);
+            showMessage(referenceError || successMessage, Boolean(referenceError));
         } catch (error) {
             list.innerHTML = `<tr><td colspan="${columnCount}" class="muted">Unable to load flights.</td></tr>`;
             showMessage(error.message, true);
@@ -194,15 +282,21 @@
     }
 
     if (canModify) {
-        document.querySelector("#flight-form").addEventListener("submit", async event => {
+        form.addEventListener("submit", async event => {
             event.preventDefault();
+            const form = event.currentTarget;
             try {
-                await requestJson(api, { method: "POST", body: JSON.stringify(formValues(event.currentTarget)) });
-                event.currentTarget.reset();
+                await requestJson(api, { method: "POST", body: JSON.stringify(formValues(form)) });
+                form.reset();
                 await loadFlights("Flight scheduled.");
             } catch (error) {
                 showMessage(error.message, true);
             }
+        });
+        loadReferenceOptions().catch(error => {
+            referenceError = error.message;
+            showMessage(referenceError, true);
+            scheduleButton.disabled = true;
         });
 
         list.addEventListener("click", async event => {
@@ -217,8 +311,8 @@
         });
     }
 
-    document.querySelector("#status-filter").addEventListener("change", loadFlights);
-    document.querySelector("#refresh").addEventListener("click", loadFlights);
+    document.querySelector("#status-filter").addEventListener("change", () => loadFlights());
+    document.querySelector("#refresh").addEventListener("click", () => loadFlights());
     loadFlights();
 </script>
 </body>

@@ -2,10 +2,13 @@ const api = "/baggage";
 const editActionTemplate = document.querySelector("#edit-action-template");
 const deleteActionTemplate = document.querySelector("#delete-action-template");
 const hasActionsColumn = document.querySelector("#actions-column") !== null;
+const isPassenger = document.body.dataset.role === "PASSENGER";
 const list = document.querySelector("#baggage-list");
 const message = document.querySelector("#message");
 const editDialog = document.querySelector("#edit-dialog");
 let baggage = [];
+let bookingOptions = [];
+let bookingsById = new Map();
 
 function showMessage(text, isError = false) {
     message.textContent = text;
@@ -59,6 +62,38 @@ function addCell(row, value, className = "") {
     return cell;
 }
 
+function bookingLabel(bookingId) {
+    const booking = bookingsById.get(String(bookingId));
+    if (!booking) return `Booking ID ${bookingId}`;
+    if (isPassenger) return booking.booking_reference;
+    return `${booking.booking_reference} (Booking ${booking.id}) — ${booking.passenger_name} (Account ${booking.user_id})`;
+}
+
+function populateBookingSelect(select, includeAll = false, allowCancelled = false) {
+    select.replaceChildren(new Option(includeAll ? "All bookings" : "Select a booking", ""));
+    for (const booking of bookingOptions) {
+        const option = new Option(bookingLabel(booking.id), String(booking.id));
+        option.disabled = !allowCancelled && booking.status === "CANCELLED";
+        select.add(option);
+    }
+    select.disabled = !includeAll && !allowCancelled && !bookingOptions.some(booking => booking.status !== "CANCELLED");
+}
+
+async function loadBookingOptions() {
+    const result = await requestJson(`${api}/options`);
+    if (!Array.isArray(result.bookings)) {
+        throw new Error("The booking list response was invalid.");
+    }
+    bookingOptions = result.bookings;
+    bookingsById = new Map(bookingOptions.map(booking => [String(booking.id), booking]));
+    const createSelect = document.querySelector("#booking-id");
+    const editSelect = document.querySelector("#edit-booking-id");
+    const filterSelect = document.querySelector("#booking-filter");
+    if (createSelect) populateBookingSelect(createSelect);
+    if (editSelect) populateBookingSelect(editSelect, false, true);
+    if (filterSelect) populateBookingSelect(filterSelect, true, true);
+}
+
 function renderBaggage(records) {
     list.replaceChildren();
     if (!records.length) {
@@ -72,7 +107,7 @@ function renderBaggage(records) {
     records.forEach((item) => {
         const row = document.createElement("tr");
         addCell(row, item.baggage_tag);
-        addCell(row, String(item.check_in_id));
+        addCell(row, bookingLabel(item.booking_id));
         addCell(row, `${Number(item.weight_kg).toFixed(2)} kg`);
         addCell(row, item.baggage_type.replaceAll("_", " "));
         addCell(row, item.status, `status status-${item.status.toLowerCase()}`);
@@ -80,14 +115,17 @@ function renderBaggage(records) {
 
         if (editActionTemplate) {
             const actions = document.createElement("td");
+            const buttons = document.createElement("div");
+            buttons.className = "actions";
             const edit = editActionTemplate.content.firstElementChild.cloneNode(true);
             edit.dataset.editId = item.id;
-            actions.append(edit);
+            buttons.append(edit);
             if (deleteActionTemplate) {
                 const remove = deleteActionTemplate.content.firstElementChild.cloneNode(true);
                 remove.dataset.deleteId = item.id;
-                actions.append(remove);
+                buttons.append(remove);
             }
+            actions.append(buttons);
             row.append(actions);
         }
         list.append(row);
@@ -98,10 +136,8 @@ async function loadBaggage(successMessage = "") {
     const query = new URLSearchParams();
     const bookingId = document.querySelector("#booking-filter").value.trim();
     const status = document.querySelector("#status-filter").value;
-    const checkInId = document.querySelector("#check-in-filter").value.trim();
     const tag = document.querySelector("#tag-filter").value.trim();
     if (status) query.set("status", status);
-    if (checkInId) query.set("check_in_id", checkInId);
     if (tag) query.set("tag", tag);
     const queryString = query.toString();
     const suffix = queryString ? `?${queryString}` : "";
@@ -130,13 +166,18 @@ async function loadBaggage(successMessage = "") {
 
 function formValues(form) {
     const values = Object.fromEntries(new FormData(form));
-    values.check_in_id = Number(values.check_in_id);
+    values.booking_id = Number(values.booking_id);
     values.weight_kg = Number(values.weight_kg);
     values.baggage_type = values.baggage_type.toUpperCase();
     const tag = values.baggage_tag.trim().toUpperCase();
     if (tag) values.baggage_tag = tag;
     else delete values.baggage_tag;
     return values;
+}
+
+function initializeBookingSelects() {
+    const submit = document.querySelector("#register-form button[type='submit']");
+    if (submit) submit.disabled = !bookingOptions.some(booking => booking.status !== "CANCELLED");
 }
 
 document.querySelector("#filters").addEventListener("submit", (event) => {
@@ -149,12 +190,13 @@ document.querySelector("#status-filter").addEventListener("change", () => loadBa
 if (editActionTemplate) {
     document.querySelector("#register-form").addEventListener("submit", async (event) => {
         event.preventDefault();
+        const form = event.currentTarget;
         try {
             await requestJson(`${api}/`, {
                 method: "POST",
-                body: JSON.stringify(formValues(event.currentTarget)),
+                body: JSON.stringify(formValues(form)),
             });
-            event.currentTarget.reset();
+            form.reset();
             await loadBaggage("Baggage registered.");
         } catch (error) {
             showMessage(error.message, true);
@@ -169,7 +211,7 @@ if (editActionTemplate) {
                 const item = baggage.find((record) => String(record.id) === editButton.dataset.editId);
                 if (!item) throw new Error("This baggage record is no longer available. Refresh and try again.");
                 document.querySelector("#edit-id").value = item.id;
-                document.querySelector("#edit-check-in-id").value = item.check_in_id;
+                document.querySelector("#edit-booking-id").value = item.booking_id;
                 document.querySelector("#edit-weight").value = item.weight_kg;
                 document.querySelector("#edit-baggage-type").value = item.baggage_type;
                 document.querySelector("#edit-baggage-tag").value = item.baggage_tag;
@@ -204,4 +246,18 @@ if (editActionTemplate) {
     document.querySelector("#cancel-edit").addEventListener("click", () => editDialog.close());
 }
 
-loadBaggage();
+async function initializeBaggage() {
+    let referenceError = "";
+    try {
+        await loadBookingOptions();
+        initializeBookingSelects();
+    } catch (error) {
+        referenceError = error.message;
+        const createButton = document.querySelector("#register-form button[type='submit']");
+        if (createButton) createButton.disabled = true;
+    }
+    await loadBaggage();
+    if (referenceError) showMessage(referenceError, true);
+}
+
+initializeBaggage();
