@@ -1,7 +1,7 @@
 # Airport Management System
 
 This project runs as a set of Docker containers. You do not need to install
-Python, Flask, or PostgreSQL separately.
+Python or Flask separately.
 
 ## 1. Install Docker
 
@@ -91,8 +91,7 @@ docker compose down
 
 The SQLite database is stored in `data/airport.db` and persists when containers
 are stopped. Keep the `data` folder with the project when moving or submitting
-it. Docker Compose also starts the PostgreSQL service defined in the compose
-file; the application services currently use the SQLite database.
+it.
 
 ## Troubleshooting
 
