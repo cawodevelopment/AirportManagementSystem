@@ -27,6 +27,8 @@ Extract the project ZIP and open a terminal in the folder containing
 `compose.yaml`.
 
 Create your local environment file from the provided template:
+Before running `docker compose up --build`, rename `.env.example` to `.env`,
+or create a `.env` file yourself with your own environment settings.
 
 **macOS/Linux**
 
