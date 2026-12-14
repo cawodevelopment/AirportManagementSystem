@@ -21,6 +21,9 @@
         <main class="workspace">
             {% if is_admin %}
             <section class="user-directory" aria-label="User accounts">
+                <div class="directory-actions">
+                    <button id="show-create-account" class="button button-dark" type="button">Create account</button>
+                </div>
                 <div class="table-wrap">
                     <table class="user-list">
                         <thead>
@@ -32,6 +35,39 @@
                     </table>
                 </div>
             </section>
+            <form id="create-account-form" class="account-card create-account-card" hidden>
+                <h2>Create account</h2>
+                <div class="form-grid">
+                    <label for="create-first-name">First name</label>
+                    <input id="create-first-name" name="first_name" autocomplete="given-name" required>
+
+                    <label for="create-last-name">Last name</label>
+                    <input id="create-last-name" name="last_name" autocomplete="family-name" required>
+
+                    <label for="create-email">Email address</label>
+                    <input id="create-email" name="email" type="email" autocomplete="email" required>
+
+                    <label for="create-password">Password</label>
+                    <input id="create-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+
+                    <label for="create-role">Role</label>
+                    <select id="create-role" name="role" required>
+                        <option value="PASSENGER">Passenger</option>
+                        <option value="AIRLINE_STAFF">Airline staff</option>
+                        <option value="PILOT">Pilot</option>
+                        <option value="CHECK_IN_AGENT">Check-in agent</option>
+                    </select>
+
+                    <label for="create-airline-id">Airline assignment</label>
+                    <select id="create-airline-id" name="airline_id">
+                        <option value="">No airline assignment</option>
+                    </select>
+                </div>
+                <div class="form-actions">
+                    <button class="button button-dark" type="submit">Create account</button>
+                    <button id="cancel-create-account" class="button button-danger" type="button">Cancel</button>
+                </div>
+            </form>
             {% endif %}
 
             <div id="notice" class="notice" role="status" aria-live="polite"></div>

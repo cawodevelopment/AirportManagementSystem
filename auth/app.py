@@ -121,19 +121,19 @@ def login():
     if not isinstance(data, dict):
         return jsonify(error="Request body must be a JSON object"), 400
 
-    username = data.get("username")
+    email = data.get("email")
     password = data.get("password")
 
-    if not isinstance(username, str) or not isinstance(password, str):
-        return jsonify(error="username and password are required"), 400
+    if not isinstance(email, str) or not isinstance(password, str):
+        return jsonify(error="email and password are required"), 400
 
     with session_factory() as session:
         user = session.scalar(
-            select(User).where(User.email == username.strip().lower())
+            select(User).where(User.email == email.strip().lower())
         )
 
     if user is None or not bcrypt.checkpw(password.encode(), user.password_hash.encode()):
-        return jsonify(error="Invalid username or password"), 401
+        return jsonify(error="Invalid email or password"), 401
 
     response = jsonify(message="Login successful", user=json_user(user))
     set_user_cookie(response, user)

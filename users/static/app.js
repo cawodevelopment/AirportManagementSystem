@@ -4,6 +4,9 @@ const form = document.querySelector('#account-form');
 const notice = document.querySelector('#notice');
 const roleSelect = document.querySelector('#role');
 const airlineSelect = document.querySelector('#airline-id');
+const createForm = document.querySelector('#create-account-form');
+const createRoleSelect = document.querySelector('#create-role');
+const createAirlineSelect = document.querySelector('#create-airline-id');
 let selectedUserId = null;
 let airlinesById = new Map();
 let airlineOptionsAvailable = !isAdmin;
@@ -34,6 +37,9 @@ async function loadAirlineOptions() {
     airlineSelect.replaceChildren(new Option('No airline assignment', ''));
     for (const airline of airlines) {
         airlineSelect.add(new Option(`${airline.name} (ID ${airline.id})`, String(airline.id)));
+        if (createAirlineSelect) {
+            createAirlineSelect.add(new Option(`${airline.name} (ID ${airline.id})`, String(airline.id)));
+        }
     }
     airlineOptionsAvailable = true;
 }
@@ -42,6 +48,13 @@ function updateAirlineField() {
     if (!isAdmin) return;
     const canAssign = airlineOptionsAvailable && ['AIRLINE_STAFF', 'PILOT'].includes(roleSelect.value);
     airlineSelect.disabled = !canAssign;
+}
+
+function updateCreateAirlineField() {
+    if (!createAirlineSelect) return;
+    const canAssign = airlineOptionsAvailable && ['AIRLINE_STAFF', 'PILOT'].includes(createRoleSelect.value);
+    createAirlineSelect.disabled = !canAssign;
+    if (!canAssign) createAirlineSelect.value = '';
 }
 
 async function readError(response) {
@@ -147,6 +160,63 @@ form.addEventListener('submit', async (event) => {
     showNotice(isAdmin ? 'User details have been saved.' : 'Your account details have been saved.');
     if (isAdmin) await loadUsers();
 });
+
+if (isAdmin && createForm) {
+    document.querySelector('#show-create-account').addEventListener('click', () => {
+        createForm.hidden = false;
+        updateCreateAirlineField();
+        createForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    document.querySelector('#cancel-create-account').addEventListener('click', () => {
+        createForm.reset();
+        createForm.hidden = true;
+        updateCreateAirlineField();
+    });
+
+    createRoleSelect.addEventListener('change', updateCreateAirlineField);
+
+    createForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+
+        const payload = Object.fromEntries(new FormData(createForm));
+        const airlineId = payload.airline_id;
+        delete payload.airline_id;
+
+        const response = await fetch('/users/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken() },
+            body: JSON.stringify(payload),
+        });
+        if (!response.ok) {
+            showNotice(await readError(response), true);
+            return;
+        }
+
+        const { user } = await response.json();
+        if (airlineId && ['AIRLINE_STAFF', 'PILOT'].includes(payload.role)) {
+            const assignmentResponse = await fetch('/users/airline', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken() },
+                body: JSON.stringify({
+                    user_id: user.id,
+                    airline_id: Number(airlineId),
+                }),
+            });
+            if (!assignmentResponse.ok) {
+                showNotice(await readError(assignmentResponse), true);
+                await loadUsers();
+                return;
+            }
+        }
+
+        createForm.reset();
+        createForm.hidden = true;
+        updateCreateAirlineField();
+        await loadUsers();
+        showNotice('The account has been created.');
+    });
+}
 
 document.querySelector('#delete-account').addEventListener('click', async () => {
     const confirmation = isAdmin
